@@ -1,7 +1,8 @@
 # Policy assistant: walkthrough wording draft
 
-Draft for review. Nothing here is in `content/gen-ai/policy-assistant.json`
-yet.
+Applied to `content/gen-ai/policy-assistant.json`, with steps 3–9 reordered
+into build order. Step numbers below are the new order. The renderer headings
+are now "This step" and "Why it matters".
 
 ## What changes
 
@@ -49,9 +50,7 @@ Two structural issues to decide:
 - **The order of part 2 is out of build order.** Parsing (4) is a setting on
   a data source, which belongs to the knowledge base created in step 5. Build
   order would be: bucket (3), managed knowledge base (5), embedding model (7),
-  chunking (6), parsing (4), metadata (8), incremental ingest (9). The draft
-  below is written for that order. If you keep the current order, the
-  bridging sentences in 4–7 need adjusting.
+  chunking (6), parsing (4), metadata (8), incremental ingest (9). Applied.
 
 ---
 
@@ -84,7 +83,7 @@ and no copies. A second bucket, a cache, or a third-party tool you can't pin
 to a Region breaks the promise quietly. Superseded versions that never expire
 are where February's policy would still be sitting when someone retrieves it.
 
-## 5. A managed knowledge base, not a store you run
+## 4. A managed knowledge base, not a store you run
 
 **The step.** With the PDFs in place, something has to turn them into
 searchable chunks and keep them searchable. You'll point a managed Bedrock
@@ -98,7 +97,7 @@ every piece you run is one more place ingest can fall behind and serve a
 stale policy. Bring your own store when you already operate one or need
 control the managed store doesn't give you. Here you have neither reason.
 
-## 7. One embedding model, matching dimension
+## 5. One embedding model, matching dimension
 
 **The step.** The knowledge base turns each chunk into a vector, and it does
 the same to the employee's question. You'll pick that embedding model, Titan
@@ -123,7 +122,7 @@ heading that scopes it, and the model cites a number without its conditions.
 Chunking is fixed when the data source is created. Changing it later means a
 new data source, a re-ingest, and a cutover.
 
-## 4. Parse tables and headings before chunking
+## 7. Parse tables and headings before chunking
 
 **The step.** Chunking keeps passages with their headings, but a leave
 policy is mostly a table. You'll turn on advanced parsing so tables and

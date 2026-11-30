@@ -306,11 +306,11 @@ pub fn lesson(cursor: &Cursor<'_>, layout: Option<&Layout<'_>>) -> Markup {
                         (maud::PreEscaped(workbench_json(call)))
                     }
                     section class="lab-pane" {
-                        h2 { "The decision" }
+                        h2 { "This step" }
                         p { (call.decision) }
                     }
                     section class="lab-pane" {
-                        h2 { "Why" }
+                        h2 { "Why it matters" }
                         p { (call.why) }
                     }
                     // The pieces to assemble in the editor, each labelled.
@@ -615,8 +615,8 @@ mod tests {
         let html = step_page(&cursor).into_string();
 
         assert!(cursor.step().has_console());
-        assert!(html.contains("The decision"));
-        assert!(html.contains("Why"));
+        assert!(html.contains("This step"));
+        assert!(html.contains("Why it matters"));
         assert!(html.contains("Infrastructure"));
 
         // The snippets to assemble are shown in the walkthrough, with the
