@@ -32,8 +32,8 @@
     {
       "kind": "call",
       "title": "Hybrid search, because the id is a keyword",
-      "decision": "Whether the box is a vector search, or a hybrid of keyword and vector, so a pasted product id and a vague sentence both work.",
-      "why": "A product id from a receipt is an exact token: it either matches or it does not, and a keyword (BM25) search nails it. A vague sentence shares no words with the title and needs a vector search. A vector-only store answers the sentence and fails the id — the id embeds to a point near nothing, and the highest-intent traffic on the site gets zero results. That is the Breaks when exactly. Hybrid runs both and fuses the scores (on Bedrock, overrideSearchType HYBRID on a knowledge base whose store is the existing OpenSearch cluster), so the id hits on the keyword side and the sentence hits on the vector side. This is runnable: the hybrid query returns the jacket for the sentence and the exact sku for the id. The losing choice is vector-only, which quietly breaks the receipt lookup.",
+      "decision": "A shopper types a sentence like \"blue waterproof jacket under 120\" or pastes a product id from a receipt, and both have to work in the same box. You will run keyword and vector search together on the OpenSearch cluster the search team already runs, through a knowledge base with `overrideSearchType` set to `HYBRID`.",
+      "why": "A product id is an exact token. It either matches or it does not, and a BM25 keyword search handles it. A vague sentence shares no words with the title and needs a vector search. A vector-only store answers the sentence but fails the id, because the id embeds to a point near nothing. The receipt lookup then returns zero results, and that is the failure in \"Breaks when\", on the highest-intent traffic on the site. Hybrid runs both searches and fuses the scores, so the id hits on the keyword side and the sentence hits on the vector side. Running the query shows the jacket for the sentence and the exact sku for the id.",
       "snippets": [
         {
           "label": "The Retrieve client. A Bedrock knowledge base over the OpenSearch cluster the retailer already runs.",
@@ -97,8 +97,8 @@
     {
       "kind": "call",
       "title": "S3 Vectors is refused here",
-      "decision": "Whether to move to S3 Vectors, the store you would pick with no hybrid need and no cluster to run, or keep the OpenSearch cluster that is already there.",
-      "why": "S3 Vectors is genuinely the right default for a greenfield vector workload: no cluster to operate, cheap at rest, managed. But it has no keyword side, and this catalog has two hard requirements it cannot meet — a hybrid of keyword and vector, and an existing OpenSearch cluster the search team keeps running. Choosing S3 Vectors here means re-adding keyword search on top of a store that has none, and abandoning a cluster that already works. The store is refused not because it is bad but because the requirements rule it out. Configuration: the lesson is naming when S3 Vectors wins and why it loses here.",
+      "decision": "Hybrid search settles what the store must do, so now you check the store itself. You will compare S3 Vectors, the managed default, against the OpenSearch cluster that is already running, and keep OpenSearch.",
+      "why": "S3 Vectors is the right default for a new vector workload: no cluster to run, cheap at rest, fully managed. It has no keyword side, though, and this catalog needs both a keyword and vector hybrid and the cluster the search team already operates. Choosing S3 Vectors would mean building keyword search again on top of a store that has none, and abandoning a cluster that works. The result is a receipt lookup that breaks, as in \"Breaks when\", for the sake of a store the requirements rule out.",
       "snippets": [
         {
           "label": "What S3 Vectors is for — and the note that this catalog's hybrid requirement rules it out.",
@@ -142,8 +142,8 @@
     {
       "kind": "call",
       "title": "Two chunk shapes for two document shapes",
-      "decision": "Whether one chunking rule covers both the short spec sheets and the long buying guides, or each shape gets its own.",
-      "why": "A product page is a short spec sheet; a buying guide is long prose. One chunking rule cannot serve both: fixed-size small enough for the spec sheet shreds the guide into fragments that lose the argument, and semantic chunking sized for the guide swallows a whole spec sheet into one undifferentiated blob. So the ingest branches on document type — fixed-size on the product pages, semantic on the guides. Configuration: the lesson is chunking by document shape, decided at ingest. The losing choice is one global rule applied to everything, which quietly degrades whichever shape it was not tuned for.",
+      "decision": "The store is settled, so you can decide how documents are split before they are indexed. The catalog has short spec sheets and long buying guides. You will chunk product pages at a fixed size and guides semantically, chosen by document type at ingest.",
+      "why": "One chunking rule cannot serve both shapes. A fixed size small enough for a spec sheet shreds a guide into fragments that lose the argument. Semantic chunking sized for a guide swallows a whole spec sheet into one blob where every query matches the same chunk. A single global rule quietly degrades whichever shape it was not tuned for, and the sentence search stops finding the right jacket. That is the second check in \"Done means\".",
       "snippets": [
         {
           "label": "Branch the chunking on document type: fixed-size for spec sheets, semantic for guides.",
@@ -187,8 +187,8 @@
     {
       "kind": "call",
       "title": "Rerank for the item in third place",
-      "decision": "What to do when the right item is in the result list but ranked third — swap the embedding model, or rerank the candidates.",
-      "why": "The jacket is already retrieved; it is just in third place behind two near-matches. That is not an embedding problem — the retrieval found it — so swapping the embedding model is the wrong fix, an expensive rebuild that does not address ranking. A reranker (a cross-encoder like Cohere Rerank on Bedrock) takes the top candidates and the query together and reorders them by relevance, promoting the jacket to first. This is runnable: the rerank call reorders the candidates and the jacket comes first. The losing move is treating third-place as a retrieval failure and rebuilding the index, when the retrieval already succeeded.",
+      "decision": "Search now finds the jacket, but it comes back in third place behind two near-matches. You will send the top candidates and the query to a reranker, such as Cohere Rerank on Bedrock, and let it reorder them.",
+      "why": "The retrieval already succeeded, so this is a ranking problem. Swapping the embedding model would be an expensive index rebuild that does not address ranking. A reranker reads each candidate together with the query and promotes the jacket to first place. Without it, the shopper sees the right item below two weaker ones, which weakens the second check in \"Done means\". Running the rerank call shows the jacket at the top.",
       "snippets": [
         {
           "label": "The candidates from the first-pass search, in the wrong order. The right jacket is third.",
@@ -250,8 +250,8 @@
     {
       "kind": "call",
       "title": "Rewrite the vague query, HyDE the alien one",
-      "decision": "What to do with a question that shares no words with the catalog — rewrite it toward catalog vocabulary, or generate a hypothetical document to search with.",
-      "why": "'Something for a wet commute that packs small' names no product and shares no words with any title. Two tools, two situations. Query rewrite rephrases the question into catalog vocabulary ('lightweight packable waterproof jacket') so the keyword side has something to match. HyDE goes further for a question that looks nothing like any title: the model writes a hypothetical product description answering the question, and you search with that document's embedding, because a fake answer is closer to the real answer than the question is. This is runnable: the rewrite returns catalog words. The losing move is searching the raw vague sentence and returning noise.",
+      "decision": "Some shoppers describe a need instead of a product, such as \"something for a wet commute that packs small\". You will handle that in two ways. Query rewrite turns the sentence into catalog words. HyDE has the model write a hypothetical product description and searches with that.",
+      "why": "That sentence names no product and shares no words with any title, so the keyword side has nothing to match and the vector side is weak. Rewriting it to \"lightweight packable waterproof jacket\" gives the keyword side real terms. HyDE goes further for a question that looks like no title. A made-up answer sits closer to the real answer than the question does, so you search with the embedding of that description. Without either step, the raw sentence returns noise. Running the rewrite shows the catalog words it produces.",
       "snippets": [
         {
           "label": "Rewrite the vague question into catalog vocabulary, so the keyword clause has words to match.",
@@ -301,8 +301,8 @@
     {
       "kind": "call",
       "title": "Deduplicate the near-copy seller pages",
-      "decision": "Whether five near-identical seller descriptions all go into the prompt, or they are collapsed to one before ranking.",
-      "why": "Marketplace sellers paste near-copies of the same description. Five identical-ish pages are not five pieces of evidence — they are one, repeated, and if they all fill the context they crowd out the genuinely different results and bias the model toward the duplicated claim. Dedup collapses near-copies before they reach the prompt, by a similarity threshold on the candidate embeddings or a shingled-text hash, keeping one representative. Configuration: the lesson is dedup before the prompt. The losing choice is letting the top-k be five copies of one listing, which wastes the context window and misleads the ranking.",
+      "decision": "Search results now rank well, but marketplace sellers paste near-copies of the same description. You will collapse near-identical candidates to one before they reach the prompt, using a similarity threshold on the embeddings or a hash of shingled text.",
+      "why": "Five near-identical pages are one piece of evidence repeated five times. If they fill the top results, they crowd out the genuinely different products and bias the model toward the repeated claim. They also waste the context window. The shopper then sees the same listing several times, and the jacket that matches the sentence may not appear at all. That undermines the second check in \"Done means\".",
       "snippets": [
         {
           "label": "Collapse near-duplicate candidates before they fill the prompt. Keep one representative per cluster.",
@@ -346,8 +346,8 @@
     {
       "kind": "call",
       "title": "Event-driven ingest from the product bus",
-      "decision": "Whether the index is rebuilt on a schedule, or updated by events from the product bus as prices and stock change.",
-      "why": "Prices and availability change through the day on the product bus. A nightly rebuild serves this morning's discontinued sku until tonight — a shopper is offered something that is gone. Event-driven ingest subscribes to the bus: a product update event updates that document, a discontinue event removes it, within minutes. The index tracks the catalog instead of lagging a day behind it. Configuration: the lesson is the event subscription, not the cron. The losing choice is the scheduled rebuild, which guarantees a window where the index and the catalog disagree — and a guide unpublished this morning must be gone tonight (Done means), which a daily job cannot promise.",
+      "decision": "The index is only as current as its last update, and prices and availability change through the day on the product bus. You will subscribe the index to that bus. A product update event updates that document, and a discontinue event deletes it.",
+      "why": "A nightly rebuild leaves a window where the index and the catalog disagree. A shopper is offered a discontinued sku until tonight. The last check in \"Done means\" says a guide unpublished this morning must be gone from the index tonight, and a daily job cannot promise that. Subscribing to the bus lets the index track the catalog within minutes. The discontinue event has to delete the vectors, because a vector left behind keeps the dead sku retrievable.",
       "snippets": [
         {
           "label": "Subscribe the ingest to the product bus. An update event updates the doc; a discontinue event removes it.",
@@ -391,8 +391,8 @@
     {
       "kind": "call",
       "title": "Filter the store region before similarity",
-      "decision": "Whether the store-region filter runs before the similarity search or after, so a US shopper is never offered an EU-only sku.",
-      "why": "A shopper in the US store must not be offered an EU-only sku, however well it matches. The region filter runs before ranking: the kNN and keyword clauses search only documents whose store region includes the shopper's store, so the EU-only sku is never a candidate. Filter after and the EU sku was retrieved, scored, and is one display bug away from being shown. Closeness does not override which store the shopper is in. Configuration: the lesson is the pre-filter on store region. The losing choice is a post-filter that trusts the result list to be scrubbed before display.",
+      "decision": "The index now tracks the catalog, but not every sku is sold in every store. You will add a store-region filter to the hybrid query, so a US shopper searches only documents whose store region includes the US store.",
+      "why": "This delivers the check that the EU-only sku is filtered out before ranking. In OpenSearch the filter clause of a bool query restricts the set the scoring clauses see, so the EU-only sku is never a candidate. If you filter after ranking instead, the EU sku was retrieved and scored, and one display bug away from being shown to a US shopper. Every document needs the `store_region` field. A document without it can be dropped from every filtered search.",
       "snippets": [
         {
           "label": "The region filter is a clause in the query, ANDed with the hybrid search. The EU-only sku is not a candidate.",
@@ -436,8 +436,8 @@
     {
       "kind": "call",
       "title": "overrideSearchType only on a store that has keyword",
-      "decision": "Whether overrideSearchType is a flag you can set anywhere, or one that only means something on a store with a keyword side.",
-      "why": "overrideSearchType=HYBRID tells the Retrieve API to run both the keyword and vector sides and fuse them. It is meaningful here precisely because OpenSearch has a keyword side to override toward. On a store with no keyword mechanism — S3 Vectors, a pure vector index — the flag has nothing to switch to: there is no BM25 pass to combine, so setting it is either ignored or an error, and a reviewer who copied it from a hybrid example is cargo-culting. Configuration: the lesson is that the flag is a property of the store's capability, not a universal switch. The losing move is pasting overrideSearchType onto a vector-only store and expecting hybrid behavior that the store cannot provide.",
+      "decision": "You set `overrideSearchType` in the first step, and the store comparison explains why it works here. You will confirm that the flag belongs only on a store with a keyword side, and keep it on the OpenSearch retrieval configuration.",
+      "why": "`overrideSearchType=HYBRID` asks the Retrieve API to run the keyword and vector sides and fuse them. It does that on OpenSearch because the store has a keyword side to switch to. On a vector-only store such as S3 Vectors there is no BM25 pass to combine, so the flag is ignored or returns an error. Copying it from a hybrid example onto such a store would leave the receipt lookup broken, which is the failure in \"Breaks when\".",
       "snippets": [
         {
           "label": "overrideSearchType is set because this store supports hybrid. It is not a flag you paste onto a vector-only store.",

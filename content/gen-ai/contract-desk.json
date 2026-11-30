@@ -16,23 +16,62 @@
       "title": "The system",
       "diagram": {
         "groups": [
-          { "id": "vpc", "label": "VPC" }
+          {
+            "id": "vpc",
+            "label": "VPC"
+          }
         ],
         "nodes": [
-          { "id": "associate", "label": "Associate", "flowsTo": ["gateway"] },
-          { "id": "gateway", "label": "API Gateway", "icon": "api-gateway", "flowsTo": ["lambda"] },
-          { "id": "lambda", "label": "AWS Lambda", "icon": "lambda", "group": "vpc", "flowsTo": ["aurora", "secrets", "bedrock"] },
-          { "id": "aurora", "label": "Aurora PostgreSQL (pgvector)", "group": "vpc" },
-          { "id": "secrets", "label": "Secrets Manager", "icon": "iam", "group": "vpc" },
-          { "id": "bedrock", "label": "Amazon Bedrock", "icon": "bedrock" }
+          {
+            "id": "associate",
+            "label": "Associate",
+            "flowsTo": [
+              "gateway"
+            ]
+          },
+          {
+            "id": "gateway",
+            "label": "API Gateway",
+            "icon": "api-gateway",
+            "flowsTo": [
+              "lambda"
+            ]
+          },
+          {
+            "id": "lambda",
+            "label": "AWS Lambda",
+            "icon": "lambda",
+            "group": "vpc",
+            "flowsTo": [
+              "aurora",
+              "secrets",
+              "bedrock"
+            ]
+          },
+          {
+            "id": "aurora",
+            "label": "Aurora PostgreSQL (pgvector)",
+            "group": "vpc"
+          },
+          {
+            "id": "secrets",
+            "label": "Secrets Manager",
+            "icon": "iam",
+            "group": "vpc"
+          },
+          {
+            "id": "bedrock",
+            "label": "Amazon Bedrock",
+            "icon": "bedrock"
+          }
         ]
       }
     },
     {
       "kind": "call",
       "title": "pgvector on the matter database",
-      "decision": "Whether the clause embeddings live in a new vector store, or in the Aurora database that already holds the client, the matter, and the effective date.",
-      "why": "The firm's trust is in Aurora: client, matter, clause library, and each document's effective date are already there, joined and consistent. A second vector store splits the embedding from those columns — now the clause lives in one system and the client it belongs to lives in another, and keeping them in sync is a job nobody signed up for. pgvector puts the embedding in a column beside the clause, so the filter on client and effective date is a SQL WHERE, not a cross-system reconciliation. The losing choice is a standalone vector store that cannot join to the matter it belongs to — and a clause that drifts loose from its client is how another client's contract gets quoted, the Breaks when. Configuration: the lesson is the extension on the existing database.",
+      "decision": "The associate needs two clauses and a playbook rule, each cited, and the firm already keeps the client, the matter, the clause library, and each document's effective date in Aurora. You start by deciding where the clause embeddings live. You will add them as a `pgvector` column on the Aurora database that already holds those rows.",
+      "why": "A second vector store would split each clause from the client it belongs to. The clause would sit in one system and its client in another, and keeping them in sync is work nobody signed up for. The firm also will not run a second search system beside Aurora. A clause that drifts loose from its client is how another client's contract gets quoted, which is the incident in \"Breaks when\". With the embedding in a column beside the clause, the filter on client and effective date is a SQL `WHERE`, not a reconciliation between two systems.",
       "snippets": [
         {
           "label": "pgvector on the existing Aurora cluster. The embedding is a column beside the clause, not a second store.",
@@ -76,8 +115,8 @@
     {
       "kind": "call",
       "title": "The embedding dimension matches the column",
-      "decision": "Whether the embedding model's width is pinned to the vector column's dimension, and what a model change means for that column.",
-      "why": "The vector column was declared at a fixed width — vector(1024) for Titan v2. The embedding model must write exactly that width, or the insert fails on the dimension. The deeper trap is a silent one: changing the model later writes vectors of a different meaning into the same column, mixing two spaces so 'nearest' stops being nearest. A model change is a column rebuild — re-embed every clause, not a config swap. Configuration: the lesson is the model and the column agreeing, and the rebuild discipline. The losing move is treating the embedding model as a setting you can flip, which for a contract corpus means silently wrong clause matches in a markup.",
+      "decision": "The embeddings now live in a column, and that column has a fixed width. You will pin the embedding model to it: Titan v2 writes 1024 numbers per clause, so the column is declared `vector(1024)`.",
+      "why": "The model has to write exactly the width the column declares, or the insert fails on the dimension. The quieter problem comes later. If someone swaps the model, the new vectors mean something different but fit the same column, so two embedding spaces mix and \"nearest\" stops meaning nearest. Changing the model is a column rebuild that re-embeds every clause. It is not a setting you flip. Skipping that rule gives clause matches that are quietly wrong inside a markup, where nobody can tell.",
       "snippets": [
         {
           "label": "The model and the column width, declared together so an insert cannot write the wrong shape.",
@@ -121,8 +160,8 @@
     {
       "kind": "call",
       "title": "Database credentials in Secrets Manager",
-      "decision": "Where the Aurora credentials live, and whether the Lambda reads them from a secret or carries them as an environment string.",
-      "why": "A connection string in the Lambda environment is a credential in plaintext: it shows up in the console, in a describe-function call, and in the ticket where someone pasted the config to ask for help. Secrets Manager holds the credential, the Lambda reads it at init with the database's own rotation behind it, and the environment carries only the secret's ARN. The rotation is the database's, not a new secret you minted and now have to rotate yourself. Configuration: the lesson is the secret reference and the absence of a plaintext credential. The losing choice is the env-var connection string — convenient until it is in a screenshot.",
+      "decision": "The Lambda now has to connect to the Aurora database that holds those clauses. You will keep the credential in Secrets Manager and give the Lambda only the secret's ARN to read at init.",
+      "why": "The firm's credentials already live in Secrets Manager, and this database's rotation runs behind that secret. A connection string in the Lambda environment is a plaintext credential. It shows up in the console, in a describe-function call, and in the ticket where someone pasted the config to ask for help. It would also be a second copy that nobody rotates. With only the ARN in the environment, there is no password to leak from the function configuration, and the database's own rotation keeps working.",
       "snippets": [
         {
           "label": "The Lambda is granted read on the specific secret, and the connection reads it at init. The env carries the ARN, not the password.",
@@ -166,8 +205,8 @@
     {
       "kind": "call",
       "title": "Filter client and date before similarity",
-      "decision": "Whether the client and effective-date filters run as a SQL WHERE before the vector search, or as a re-rank after it.",
-      "why": "This is the step the whole product turns on. The SQL WHERE restricts to this client and to documents effective as of today, and the vector similarity runs only over those rows. A clause from another client, however semantically close, is never a candidate, because it was filtered out before the distance was computed. Running similarity first and filtering after is the cross-client quote waiting to happen: the other client's clause was retrieved, held, and one slip puts it in the markup. 'Close' is not a reason to quote another client's contract. This is runnable: the filtered query returns only Northwind's current clauses.",
+      "decision": "With the database connected, you can run the first real query. You will restrict it to the Northwind matter and to documents effective today with a SQL `WHERE`, and run the vector similarity only over the rows that remain.",
+      "why": "The whole product depends on this step. It delivers the second half of \"Done means\": a query for a different client returns none of those rows. Another client's clause is never a candidate, because it is gone before any distance is computed. If you run the similarity first and filter afterward, the other client's clause has already been retrieved and held in memory, and one slip puts it in the markup. That is the confidentiality incident in \"Breaks when\". A clause being semantically close is not a reason to quote another client's contract.",
       "snippets": [
         {
           "label": "The connection, by secret ARN. The RDS Data API over the Aurora cluster, credentials never inline.",
@@ -205,12 +244,20 @@
             "body": {
               "records": [
                 [
-                  { "stringValue": "NW-MSA-14.2" },
-                  { "stringValue": "Either party may terminate for convenience on 60 days' written notice." }
+                  {
+                    "stringValue": "NW-MSA-14.2"
+                  },
+                  {
+                    "stringValue": "Either party may terminate for convenience on 60 days' written notice."
+                  }
                 ],
                 [
-                  { "stringValue": "NW-SOW-3.1" },
-                  { "stringValue": "Termination for convenience does not apply during the Phase 2 delivery window." }
+                  {
+                    "stringValue": "NW-SOW-3.1"
+                  },
+                  {
+                    "stringValue": "Termination for convenience does not apply during the Phase 2 delivery window."
+                  }
                 ]
               ]
             }
@@ -222,7 +269,9 @@
               "ARN": "arn:aws:secretsmanager:eu-central-1:111122223333:secret:contract-db-AbCdEf",
               "Name": "contract-db",
               "RotationEnabled": true,
-              "RotationRules": { "AutomaticallyAfterDays": 30 }
+              "RotationRules": {
+                "AutomaticallyAfterDays": 30
+              }
             }
           }
         ]
@@ -231,8 +280,8 @@
     {
       "kind": "call",
       "title": "Decompose the multi-document question",
-      "decision": "Whether a question spanning two documents under a third is embedded whole, or decomposed so each part is retrieved on its own.",
-      "why": "The associate's question is really three retrievals: the MSA's termination clause, the SOW's narrowing clause, and the playbook rule that says which wins. Embed the whole sentence and the vector is the average of three documents — it points near none of them, and the search returns a muddle. Decompose it: retrieve the MSA clause, retrieve the SOW clause, retrieve the governing playbook rule for this client, then merge. Each sub-retrieval is sharp because it is one idea. This is runnable: the decomposed retrieval returns the two clauses and the playbook rule, each cited. The losing shape is the single embedding that averages three documents into zero.",
+      "decision": "The filter returns only Northwind's current clauses, but the associate's question still spans three documents. You will split it into three retrievals: the MSA termination clause, the SOW clause that may narrow it, and the playbook rule that says which one governs. Then you merge the results.",
+      "why": "This step delivers the first check in \"Done means\": the two governing clauses and the playbook rule, each cited. If you embed the whole sentence as one vector, that vector is an average of three documents. It points near none of them, and the search returns a muddle instead of the clauses. Each sub-retrieval is about one idea, so each one lands on its own clause. The merged result can then cite each clause by id.",
       "snippets": [
         {
           "label": "The Data API client, by secret ARN. Same pattern as the filtered-query step: credentials by reference, never inline.",
@@ -275,8 +324,12 @@
             "body": {
               "records": [
                 [
-                  { "stringValue": "NW-MSA-14.2" },
-                  { "stringValue": "Either party may terminate for convenience on 60 days' written notice." }
+                  {
+                    "stringValue": "NW-MSA-14.2"
+                  },
+                  {
+                    "stringValue": "Either party may terminate for convenience on 60 days' written notice."
+                  }
                 ]
               ]
             }
@@ -300,54 +353,9 @@
     },
     {
       "kind": "call",
-      "title": "A customer-managed knowledge base over Aurora",
-      "decision": "Whether to rebuild the matter schema inside a managed index, or point a customer-managed knowledge base at the Aurora data you already filter with SQL.",
-      "why": "You want the convenience of a managed retrieval surface without giving up the SQL filters and the schema the firm trusts. A customer-managed knowledge base points at the existing Aurora store: you keep client, matter, and effective_date as the columns you filter on, and the managed layer handles the retrieval orchestration over them. The losing choice is a fully-managed index that re-chunks and re-stores the clauses in its own structure — now the matter schema exists twice, the filters are re-expressed in metadata you can get wrong, and the cross-client guarantee depends on the copy. Configuration: the lesson is customer-managed over the trusted store, not a rebuild.",
-      "snippets": [
-        {
-          "label": "A knowledge base configured to use the existing Aurora/pgvector store, not to build its own.",
-          "language": "typescript",
-          "source": "const kb = new CfnKnowledgeBase(this, 'ContractKB', {\n  name: 'contract-desk',\n  roleArn: kbRole.roleArn,\n  knowledgeBaseConfiguration: { type: 'VECTOR', vectorKnowledgeBaseConfiguration: { embeddingModelArn: titanEmbedArn } },\n  storageConfiguration: {\n    type: 'RDS',\n    rdsConfiguration: {\n      resourceArn: auroraClusterArn,\n      tableName: 'clause',\n      fieldMapping: { primaryKeyField: 'clause_id', vectorField: 'embedding', textField: 'text', metadataField: 'metadata' },\n    },\n  },\n});"
-        }
-      ],
-      "infrastructure": "// Customer-managed: the knowledge base points at the Aurora/pgvector store\n// the firm already runs, mapping to the clause table's own columns. The\n// SQL filters and the schema stay. A fully-managed index would re-chunk and\n// re-store the clauses, duplicating the matter schema and moving the\n// cross-client guarantee into metadata you can get wrong.",
-      "workbench": {
-        "open": "stack.ts",
-        "files": [
-          {
-            "path": "stack.ts",
-            "body": "// Assemble the customer-managed knowledge base from the snippet on the\n// left. Configuration step: nothing to Run.\n//\n// The goal: the KB uses the existing Aurora store and the clause table's\n// columns, so the SQL filters and schema you trust are not rebuilt.\n"
-          },
-          {
-            "path": "NOTES.md",
-            "body": "The RDS storage configuration is the tell: the knowledge base is told which\ntable and which columns to use, rather than creating its own vector store.\nThis is the 'bring your own store' path from the managed-vs-self decision,\nchosen here because the store already holds the joins the product depends\non. The fieldMapping is where client and effective_date stay first-class\nrather than being flattened into an opaque metadata blob.\n"
-          }
-        ],
-        "responses": [],
-        "checks": [
-          {
-            "pattern": "type: 'RDS'",
-            "present": true,
-            "message": "The knowledge base uses the existing Aurora (RDS) store, not a new vector store it owns. The matter schema is not duplicated."
-          },
-          {
-            "pattern": "fieldMapping",
-            "present": true,
-            "message": "The field mapping ties the KB to the clause table's own columns, so client and effective_date stay first-class filters rather than opaque metadata."
-          },
-          {
-            "pattern": "resourceArn: auroraClusterArn",
-            "present": true,
-            "message": "The KB points at the Aurora cluster ARN the firm already runs — customer-managed, keeping the SQL and the schema you trust."
-          }
-        ]
-      }
-    },
-    {
-      "kind": "call",
       "title": "A confused-deputy condition on the KB role",
-      "decision": "What stops this knowledge base role from being handed to another account's knowledge base and used to read this firm's clauses.",
-      "why": "The knowledge base role can read the firm's clause table. Without a scope condition, that role's trust policy could be assumed on behalf of another account's knowledge base — the confused-deputy problem: your role, their caller, your data. The trust policy pins aws:SourceAccount and aws:SourceArn to this account and this knowledge base, so the role only acts for the deputy it was built for. Configuration: the lesson is the source conditions on the trust policy. The losing choice is a role that trusts the Bedrock service principal with no source scoping — technically functional, and exactly the hole a cross-account caller walks through to read clauses that are not theirs.",
+      "decision": "Next you move retrieval into a knowledge base, and the knowledge base needs a role that can read the firm's clause table. You build that role first. You will write its trust policy so Bedrock can assume it only for this account and this knowledge base.",
+      "why": "A role that can read the clause table is a way into other clients' contracts if the wrong caller can use it. If the trust policy names only the Bedrock service principal, another account's knowledge base could cause Bedrock to assume your role and read this firm's clauses. This is the confused-deputy problem: your role, their caller, your data. It would be a cross-client leak, which is the incident in \"Breaks when\". Pinning `aws:SourceAccount` and `aws:SourceArn` makes the role act only for the knowledge base it was built for.",
       "snippets": [
         {
           "label": "The trust policy scopes the service principal to this account and this knowledge base. Not a bare service-principal trust.",
@@ -390,9 +398,54 @@
     },
     {
       "kind": "call",
+      "title": "A customer-managed knowledge base over Aurora",
+      "decision": "The role exists, so you can create the knowledge base. You will point a customer-managed knowledge base at the Aurora table you already filter with SQL, and map it to the table's own columns.",
+      "why": "The firm wants a managed retrieval layer without giving up the schema it trusts. A fully managed index would re-chunk the clauses and store them again in its own structure. The matter schema would then exist twice, and the client filters would become metadata that you can get wrong. The cross-client guarantee from \"Breaks when\" would then depend on that copy staying correct. Pointing the knowledge base at Aurora keeps `client`, `matter`, and `effective_date` as real columns, and the SQL filters you built keep working.",
+      "snippets": [
+        {
+          "label": "A knowledge base configured to use the existing Aurora/pgvector store, not to build its own.",
+          "language": "typescript",
+          "source": "const kb = new CfnKnowledgeBase(this, 'ContractKB', {\n  name: 'contract-desk',\n  roleArn: kbRole.roleArn,\n  knowledgeBaseConfiguration: { type: 'VECTOR', vectorKnowledgeBaseConfiguration: { embeddingModelArn: titanEmbedArn } },\n  storageConfiguration: {\n    type: 'RDS',\n    rdsConfiguration: {\n      resourceArn: auroraClusterArn,\n      tableName: 'clause',\n      fieldMapping: { primaryKeyField: 'clause_id', vectorField: 'embedding', textField: 'text', metadataField: 'metadata' },\n    },\n  },\n});"
+        }
+      ],
+      "infrastructure": "// Customer-managed: the knowledge base points at the Aurora/pgvector store\n// the firm already runs, mapping to the clause table's own columns. The\n// SQL filters and the schema stay. A fully-managed index would re-chunk and\n// re-store the clauses, duplicating the matter schema and moving the\n// cross-client guarantee into metadata you can get wrong.",
+      "workbench": {
+        "open": "stack.ts",
+        "files": [
+          {
+            "path": "stack.ts",
+            "body": "// Assemble the customer-managed knowledge base from the snippet on the\n// left. Configuration step: nothing to Run.\n//\n// The goal: the KB uses the existing Aurora store and the clause table's\n// columns, so the SQL filters and schema you trust are not rebuilt.\n"
+          },
+          {
+            "path": "NOTES.md",
+            "body": "The RDS storage configuration is the tell: the knowledge base is told which\ntable and which columns to use, rather than creating its own vector store.\nThis is the 'bring your own store' path from the managed-vs-self decision,\nchosen here because the store already holds the joins the product depends\non. The fieldMapping is where client and effective_date stay first-class\nrather than being flattened into an opaque metadata blob.\n"
+          }
+        ],
+        "responses": [],
+        "checks": [
+          {
+            "pattern": "type: 'RDS'",
+            "present": true,
+            "message": "The knowledge base uses the existing Aurora (RDS) store, not a new vector store it owns. The matter schema is not duplicated."
+          },
+          {
+            "pattern": "fieldMapping",
+            "present": true,
+            "message": "The field mapping ties the KB to the clause table's own columns, so client and effective_date stay first-class filters rather than opaque metadata."
+          },
+          {
+            "pattern": "resourceArn: auroraClusterArn",
+            "present": true,
+            "message": "The KB points at the Aurora cluster ARN the firm already runs — customer-managed, keeping the SQL and the schema you trust."
+          }
+        ]
+      }
+    },
+    {
+      "kind": "call",
       "title": "Create fails once on role propagation",
-      "decision": "What to do when the knowledge base create fails immediately after the role is created, with an error that the role cannot be assumed.",
-      "why": "A freshly created IAM role is not instantly usable everywhere: IAM is eventually consistent, and a knowledge base create that runs milliseconds after the role is defined can fail because the role has not propagated to the service that assumes it. The error reads like a permissions problem, which sends people rebuilding the policy that is actually correct. The fix is to wait and retry the create — a short backoff, not a redesign. It is not a different store, not a broken trust policy, not a missing permission. This is a diagnosis step: the sandbox cannot reproduce IAM propagation timing, so the lesson is recognizing the symptom and the right response.",
+      "decision": "You run the knowledge base create right after creating the role, and it fails with an error that the role cannot be assumed. The trust policy is correct. You will wait and retry the create with a short backoff. The sandbox cannot reproduce IAM timing, so this step shows the symptom and the fix without running anything.",
+      "why": "IAM is eventually consistent, so a role can be correct and still not be usable by the service that assumes it for a few seconds. The error reads like a permissions problem. That sends people to rewrite the trust policy from the role step, which was right, or to switch stores, which was never the issue. Either change leaves the real gap in place, which is a missing retry. A bounded retry with backoff fixes it. An unbounded retry would be a different bug, so cap the attempts.",
       "snippets": [
         {
           "label": "The symptom and the fix, as the thing to recognize. Propagation, not a policy bug.",
@@ -410,7 +463,7 @@
           },
           {
             "path": "NOTES.md",
-            "body": "This is the step that teaches patience as an engineering answer. The\ninstinct on an assume-role error is to touch the policy, and here the\npolicy is right — the previous step built it correctly. Eventual\nconsistency in IAM means 'correct' and 'usable everywhere' are a few\nseconds apart. A bounded retry with backoff is the fix; an unbounded retry\nis a different bug, and rewriting the correct policy is how you end up with\ntwo problems.\n"
+            "body": "This is the step that teaches patience as an engineering answer. The\ninstinct on an assume-role error is to touch the policy, and here the\npolicy is right — the role step built it correctly. Eventual\nconsistency in IAM means 'correct' and 'usable everywhere' are a few\nseconds apart. A bounded retry with backoff is the fix; an unbounded retry\nis a different bug, and rewriting the correct policy is how you end up with\ntwo problems.\n"
           }
         ],
         "responses": [],
@@ -428,7 +481,7 @@
           {
             "pattern": "Do NOT rewrite the trust",
             "present": true,
-            "message": "The trust policy from the previous step is correct. Rewriting it fixes a bug that was never there and leaves the missing retry in place."
+            "message": "The trust policy from the role step is correct. Rewriting it fixes a bug that was never there and leaves the missing retry in place."
           }
         ]
       }

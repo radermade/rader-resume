@@ -85,8 +85,8 @@
     {
       "kind": "call",
       "title": "Retrieval, not a fine-tune",
-      "decision": "Whether the policy text belongs in the model's weights or behind a retrieval call made at answer time.",
-      "why": "Legal edits a policy most weeks. Training freezes a wording: a model fine-tuned in January still quotes January's leave rules in March, and it cannot name the file it learned them from. Fine-tuning changes how the model behaves; it is the wrong tool when the facts move and the answer must cite a source. Retrieval reads the current file at answer time, so a Tuesday edit is live on Wednesday and the citation is real. This step provisions a knowledge base and its corpus bucket. Nothing here starts a customization job, because a customization is the losing choice.",
+      "decision": "Before you build anything, decide where the answers come from. An employee asks about parental leave in Germany, and the answer has to come from the current HR policy and say which file it came from. You'll set up a knowledge base and the bucket that feeds it: the assistant looks the policy up each time it answers instead of remembering it.",
+      "why": "Legal edits a policy most weeks. A fine-tuned model learns January's wording and keeps quoting it in March, and it can't tell you which file it learned it from. That is the stale, uncited answer in \"Breaks when\". Fine-tuning changes how a model behaves. It is the wrong tool when the facts move and every answer needs a source. Retrieval reads the current file at answer time, so Tuesday's edit is live on Wednesday and the citation points at a real document. Every later step builds on this choice.",
       "snippets": [
         {
           "label": "The corpus bucket. EU Region, versioned, private — the store the knowledge base reads from.",
@@ -140,8 +140,8 @@
     {
       "kind": "call",
       "title": "The corpus bucket stays in the EU",
-      "decision": "Where the policy PDFs live, and whether their text is ever copied somewhere you do not control.",
-      "why": "The company will not send document text, embeddings, or the model call outside the EU. The corpus bucket is created in an EU Region, with a lifecycle on the documents so superseded versions age out rather than accumulate. The text is not copied into a second bucket, a cache, or a vendor you cannot point at a Region. Residency is a property of where the bytes sit, and the design keeps them in one place you can name. This is configuration: there is no call to run, the lesson is the bucket and its Region.",
+      "decision": "The knowledge base needs somewhere to read the policy PDFs from. You'll create that bucket in an EU Region, with a lifecycle rule so old versions age out instead of piling up.",
+      "why": "The company won't let document text, embeddings, or the model call leave the EU. Residency is about where the bytes sit, so the simplest way to keep that promise is one bucket, in one Region you can name, and no copies. A second bucket, a cache, or a third-party tool you can't pin to a Region breaks the promise quietly. Superseded versions that never expire are where February's policy would still be sitting when someone retrieves it.",
       "snippets": [
         {
           "label": "The bucket, pinned to an EU Region by the stack's env. Block all public access and encrypt at rest.",
@@ -194,54 +194,9 @@
     },
     {
       "kind": "call",
-      "title": "Parse tables and headings before chunking",
-      "decision": "Whether to turn on advanced parsing before any chunk exists, or let the default text splitter run on the PDFs.",
-      "why": "A leave policy is a table: weeks by circumstance, by Land, by child. Default text splitting reads a PDF as a stream and tears a table down the middle, so a chunk ends up with '156' under the wrong heading. The model then cites a number that was never a policy. Advanced parsing reads the table and the headings as structure before chunking, so a cell stays attached to its row and its heading. This is set on the data source and is a re-ingest to change, so it is decided now, not after the first scrambled answer. Configuration: the lesson is the data-source parsing setting.",
-      "snippets": [
-        {
-          "label": "Advanced parsing on the data source, so tables and headings survive into the chunks.",
-          "language": "typescript",
-          "source": "const dataSource = new CfnDataSource(this, 'PolicyDocs', {\n  knowledgeBaseId: kb.attrKnowledgeBaseId,\n  name: 'policy-pdfs',\n  dataSourceConfiguration: s3Config,\n  vectorIngestionConfiguration: {\n    parsingConfiguration: {\n      parsingStrategy: 'BEDROCK_FOUNDATION_MODEL',\n    },\n  },\n});"
-        }
-      ],
-      "infrastructure": "// Advanced parsing is a property of the data source, not a runtime flag.\n// The default splitter tears tables apart; a leave table split down the\n// middle cites a number that was never a policy. Turning this on is a\n// re-ingest, so it is decided before the corpus is loaded.\nconst dataSource = new CfnDataSource(this, 'PolicyDocs', {\n  knowledgeBaseId: kb.attrKnowledgeBaseId,\n  name: 'policy-pdfs',\n  dataSourceConfiguration: s3Config,\n  vectorIngestionConfiguration: {\n    parsingConfiguration: { parsingStrategy: 'BEDROCK_FOUNDATION_MODEL' },\n  },\n});",
-      "workbench": {
-        "open": "stack.ts",
-        "files": [
-          {
-            "path": "stack.ts",
-            "body": "// Assemble the data source with advanced parsing from the snippet on the\n// left. Configuration step: nothing to Run.\n//\n// The goal: tables and headings survive parsing, so a leave figure stays\n// attached to the circumstance it applies to.\n"
-          },
-          {
-            "path": "NOTES.md",
-            "body": "Parsing is chosen on the data source and locked at ingest. Changing it\nlater means a new data source and a re-ingest, not a config tweak. The\nsymptom of getting it wrong is specific: scrambled numbers from a table,\nwhich is a parser problem, not a prompt or a model problem. See the\n'when the answer is wrong' table in the retrieval steering.\n"
-          }
-        ],
-        "responses": [],
-        "checks": [
-          {
-            "pattern": "parsingConfiguration",
-            "present": true,
-            "message": "Advanced parsing is set on the data source, so tables and headings survive into the chunks instead of being torn apart by the default splitter."
-          },
-          {
-            "pattern": "BEDROCK_FOUNDATION_MODEL",
-            "present": true,
-            "message": "The foundation-model parsing strategy reads the table as structure, keeping a leave figure attached to the circumstance it applies to."
-          },
-          {
-            "pattern": "vectorIngestionConfiguration",
-            "present": true,
-            "message": "Parsing lives under the data source's ingestion config, not a runtime flag — it is decided before the corpus is loaded because changing it is a re-ingest."
-          }
-        ]
-      }
-    },
-    {
-      "kind": "call",
       "title": "A managed knowledge base, not a store you run",
-      "decision": "Whether to run the vector store, the ingest workers, and the embedding calls yourself, or let a managed knowledge base own them.",
-      "why": "This is a policy corpus, not a search platform. You are not going to operate an OpenSearch cluster, write the ingest pipeline, and manage the embedding calls for a few hundred PDFs that change weekly. A managed knowledge base is the default for new retrieval: AWS runs the store and the ingest, you point it at the bucket and the embedding model. Bring your own store only when you already operate one or need control the managed store withholds — and here you have neither reason. Choosing a self-run store would be taking on an operational burden the job does not require. Configuration: the lesson is the managed knowledge base and what it saves you from running.",
+      "decision": "With the PDFs in place, something has to turn them into searchable chunks and keep them searchable. You'll point a managed Bedrock knowledge base at the bucket, and AWS runs the vector store and the ingest for you.",
+      "why": "This is a few hundred PDFs that change weekly, not a search platform. Running your own OpenSearch cluster, ingest workers, and embedding calls means operating infrastructure the job doesn't need, and every piece you run is one more place ingest can fall behind and serve a stale policy. Bring your own store when you already operate one or need control the managed store doesn't give you. Here you have neither reason.",
       "snippets": [
         {
           "label": "A managed vector store — S3 Vectors — so there is no cluster to run. The knowledge base owns ingest and embedding.",
@@ -289,59 +244,9 @@
     },
     {
       "kind": "call",
-      "title": "Hierarchical chunking, locked at creation",
-      "decision": "Which chunking strategy the data source uses, chosen once because it is locked when the data source is created.",
-      "why": "A policy section has to stay attached to its heading. Fixed-size chunks split a clause from the heading that scopes it, so a retrieved paragraph loses the 'in Germany' or 'for the second child' that made it an answer. Hierarchical chunking keeps the parent heading with the child passage, which is what a manual or a contract needs. It has more moving parts than fixed-size, and that cost is worth paying here. The strategy is locked when the data source is created: changing it is a new data source, a re-ingest, and a cutover, so it is decided now. Configuration: the lesson is the chunking configuration.",
-      "snippets": [
-        {
-          "label": "Hierarchical chunking on the data source. A policy passage keeps the heading that scopes it.",
-          "language": "typescript",
-          "source": "const chunking = {\n  chunkingStrategy: 'HIERARCHICAL',\n  hierarchicalChunkingConfiguration: {\n    levelConfigurations: [\n      { maxTokens: 1500 },\n      { maxTokens: 300 },\n    ],\n    overlapTokens: 60,\n  },\n};"
-        }
-      ],
-      "infrastructure": "// Chunking is locked at data-source creation. Hierarchical keeps a section\n// attached to its heading, which a leave policy needs: a clause split from\n// 'applies in Germany' is not an answer. Changing this later is a new data\n// source and a re-ingest, so the strategy is chosen before the corpus loads.\nconst chunking = {\n  chunkingStrategy: 'HIERARCHICAL',\n  hierarchicalChunkingConfiguration: {\n    levelConfigurations: [{ maxTokens: 1500 }, { maxTokens: 300 }],\n    overlapTokens: 60,\n  },\n};",
-      "workbench": {
-        "open": "stack.ts",
-        "files": [
-          {
-            "path": "stack.ts",
-            "body": "// Assemble the chunking configuration from the snippet on the left.\n// Configuration step: nothing to Run.\n//\n// The goal: a policy passage keeps its heading, so a retrieved clause still\n// carries the scope that made it an answer.\n"
-          },
-          {
-            "path": "NOTES.md",
-            "body": "Fixed-size is the losing choice for a policy corpus: it shreds a section\nand drops the heading, so 'it increased to 156 weeks' comes back with no\nsubject. The token counts in the snippet are not magic — defaults move.\nThe relationship is what matters: parent heading large enough to hold the\nsection, child small enough to retrieve precisely, a little overlap so a\nboundary fact is in two chunks.\n"
-          }
-        ],
-        "responses": [],
-        "checks": [
-          {
-            "pattern": "HIERARCHICAL",
-            "present": true,
-            "message": "Hierarchical chunking keeps a passage attached to the heading that scopes it, so a clause does not lose its 'in Germany' or 'second child'."
-          },
-          {
-            "pattern": "hierarchicalChunkingConfiguration",
-            "present": true,
-            "message": "The parent/child level configuration is present: a large parent holds the section, a small child retrieves precisely."
-          },
-          {
-            "pattern": "overlapTokens",
-            "present": true,
-            "message": "Overlap puts a boundary fact in two chunks, so a figure at a section edge is not lost between them."
-          },
-          {
-            "pattern": "FIXED_SIZE",
-            "present": false,
-            "message": "No fixed-size strategy. It shreds a section and drops the heading, which for a policy clause is the losing choice."
-          }
-        ]
-      }
-    },
-    {
-      "kind": "call",
       "title": "One embedding model, matching dimension",
-      "decision": "Which embedding model writes the vectors, and that the index dimension matches the width that model writes.",
-      "why": "Query embeddings and document embeddings must use the same model, the same dimension, and the same normalization. Titan Text Embeddings is the default, and the index's vector field is created at the width Titan writes. A second embedding model writes vectors of a different width that the index cannot search: ingestion fails on the dimension, or retrieval returns nonsense. Switching the embedding model later is not a setting change, it is a full rebuild of the index. So the model and the dimension are decided together, once. Configuration: the lesson is the embedding model and the index width agreeing.",
+      "decision": "The knowledge base turns each chunk into a vector, and it does the same to the employee's question. You'll pick that embedding model, Titan Text Embeddings, and create the index at the width Titan writes.",
+      "why": "The question and the documents are only comparable if the same model, at the same dimension, embedded both. A mismatched index either fails ingest on the dimension or returns results that look plausible and are nonsense. Changing the model later is not a setting change. It means a full rebuild of the index, so you decide it once, now.",
       "snippets": [
         {
           "label": "The embedding model and the index dimension, declared together so they cannot drift apart.",
@@ -389,9 +294,104 @@
     },
     {
       "kind": "call",
+      "title": "Hierarchical chunking, locked at creation",
+      "decision": "Next, decide how each PDF is cut into the pieces that get embedded. You'll use hierarchical chunking, which keeps each passage attached to the heading above it.",
+      "why": "\"Sixteen weeks\" is only an answer if it arrives with \"in Germany\" and \"for the second child\", and those words usually live in the heading, not the paragraph. Fixed-size chunks cut a clause loose from the heading that scopes it, and the model cites a number without its conditions. Chunking is fixed when the data source is created. Changing it later means a new data source, a re-ingest, and a cutover.",
+      "snippets": [
+        {
+          "label": "Hierarchical chunking on the data source. A policy passage keeps the heading that scopes it.",
+          "language": "typescript",
+          "source": "const chunking = {\n  chunkingStrategy: 'HIERARCHICAL',\n  hierarchicalChunkingConfiguration: {\n    levelConfigurations: [\n      { maxTokens: 1500 },\n      { maxTokens: 300 },\n    ],\n    overlapTokens: 60,\n  },\n};"
+        }
+      ],
+      "infrastructure": "// Chunking is locked at data-source creation. Hierarchical keeps a section\n// attached to its heading, which a leave policy needs: a clause split from\n// 'applies in Germany' is not an answer. Changing this later is a new data\n// source and a re-ingest, so the strategy is chosen before the corpus loads.\nconst chunking = {\n  chunkingStrategy: 'HIERARCHICAL',\n  hierarchicalChunkingConfiguration: {\n    levelConfigurations: [{ maxTokens: 1500 }, { maxTokens: 300 }],\n    overlapTokens: 60,\n  },\n};",
+      "workbench": {
+        "open": "stack.ts",
+        "files": [
+          {
+            "path": "stack.ts",
+            "body": "// Assemble the chunking configuration from the snippet on the left.\n// Configuration step: nothing to Run.\n//\n// The goal: a policy passage keeps its heading, so a retrieved clause still\n// carries the scope that made it an answer.\n"
+          },
+          {
+            "path": "NOTES.md",
+            "body": "Fixed-size is the losing choice for a policy corpus: it shreds a section\nand drops the heading, so 'it increased to 156 weeks' comes back with no\nsubject. The token counts in the snippet are not magic — defaults move.\nThe relationship is what matters: parent heading large enough to hold the\nsection, child small enough to retrieve precisely, a little overlap so a\nboundary fact is in two chunks.\n"
+          }
+        ],
+        "responses": [],
+        "checks": [
+          {
+            "pattern": "HIERARCHICAL",
+            "present": true,
+            "message": "Hierarchical chunking keeps a passage attached to the heading that scopes it, so a clause does not lose its 'in Germany' or 'second child'."
+          },
+          {
+            "pattern": "hierarchicalChunkingConfiguration",
+            "present": true,
+            "message": "The parent/child level configuration is present: a large parent holds the section, a small child retrieves precisely."
+          },
+          {
+            "pattern": "overlapTokens",
+            "present": true,
+            "message": "Overlap puts a boundary fact in two chunks, so a figure at a section edge is not lost between them."
+          },
+          {
+            "pattern": "FIXED_SIZE",
+            "present": false,
+            "message": "No fixed-size strategy. It shreds a section and drops the heading, which for a policy clause is the losing choice."
+          }
+        ]
+      }
+    },
+    {
+      "kind": "call",
+      "title": "Parse tables and headings before chunking",
+      "decision": "Chunking keeps passages with their headings, but a leave policy is mostly a table. You'll turn on advanced parsing so tables and headings are read as structure before any chunk is cut.",
+      "why": "The default parser reads a PDF as one stream of text and tears tables down the middle, so \"16\" ends up under the wrong row. The model then cites a figure that was never in any policy, with a real file name attached, which is worse than no answer. Like chunking, parsing is set on the data source and needs a re-ingest to change, so it goes in before the first document does.",
+      "snippets": [
+        {
+          "label": "Advanced parsing on the data source, so tables and headings survive into the chunks.",
+          "language": "typescript",
+          "source": "const dataSource = new CfnDataSource(this, 'PolicyDocs', {\n  knowledgeBaseId: kb.attrKnowledgeBaseId,\n  name: 'policy-pdfs',\n  dataSourceConfiguration: s3Config,\n  vectorIngestionConfiguration: {\n    parsingConfiguration: {\n      parsingStrategy: 'BEDROCK_FOUNDATION_MODEL',\n    },\n  },\n});"
+        }
+      ],
+      "infrastructure": "// Advanced parsing is a property of the data source, not a runtime flag.\n// The default splitter tears tables apart; a leave table split down the\n// middle cites a number that was never a policy. Turning this on is a\n// re-ingest, so it is decided before the corpus is loaded.\nconst dataSource = new CfnDataSource(this, 'PolicyDocs', {\n  knowledgeBaseId: kb.attrKnowledgeBaseId,\n  name: 'policy-pdfs',\n  dataSourceConfiguration: s3Config,\n  vectorIngestionConfiguration: {\n    parsingConfiguration: { parsingStrategy: 'BEDROCK_FOUNDATION_MODEL' },\n  },\n});",
+      "workbench": {
+        "open": "stack.ts",
+        "files": [
+          {
+            "path": "stack.ts",
+            "body": "// Assemble the data source with advanced parsing from the snippet on the\n// left. Configuration step: nothing to Run.\n//\n// The goal: tables and headings survive parsing, so a leave figure stays\n// attached to the circumstance it applies to.\n"
+          },
+          {
+            "path": "NOTES.md",
+            "body": "Parsing is chosen on the data source and locked at ingest. Changing it\nlater means a new data source and a re-ingest, not a config tweak. The\nsymptom of getting it wrong is specific: scrambled numbers from a table,\nwhich is a parser problem, not a prompt or a model problem. See the\n'when the answer is wrong' table in the retrieval steering.\n"
+          }
+        ],
+        "responses": [],
+        "checks": [
+          {
+            "pattern": "parsingConfiguration",
+            "present": true,
+            "message": "Advanced parsing is set on the data source, so tables and headings survive into the chunks instead of being torn apart by the default splitter."
+          },
+          {
+            "pattern": "BEDROCK_FOUNDATION_MODEL",
+            "present": true,
+            "message": "The foundation-model parsing strategy reads the table as structure, keeping a leave figure attached to the circumstance it applies to."
+          },
+          {
+            "pattern": "vectorIngestionConfiguration",
+            "present": true,
+            "message": "Parsing lives under the data source's ingestion config, not a runtime flag — it is decided before the corpus is loaded because changing it is a re-ingest."
+          }
+        ]
+      }
+    },
+    {
+      "kind": "call",
       "title": "Department metadata, filtered before similarity",
-      "decision": "How a department is kept from retrieving another department's documents, and whether that filter runs before or after the similarity search.",
-      "why": "HR can read the leave policy; security cannot. The filter has to run before the similarity search, not after. A prompt instruction to 'only use HR documents' arrives after the security chunks are already in the context — too late. Bedrock reads a sidecar file beside each object (`policy.pdf.metadata.json`) with a `department` attribute, and the Retrieve filter restricts by that attribute before kNN runs. The same key must exist on every object: a missing key makes the filter drop the document silently. Finding a 'close' security paragraph for an HR question is the failure this prevents. Configuration: the lesson is the sidecar and the pre-filter.",
+      "decision": "Every department's documents now sit in one index, but HR may read the leave policy and security may not. You'll tag each PDF with a `department` attribute in a sidecar file beside it, and filter on that attribute in the retrieve call.",
+      "why": "This is the second check in \"Done means\": a security employee retrieves nothing from HR-only documents. The filter runs before the similarity search, so the wrong department's text is never retrieved at all. A prompt instruction like \"only use HR documents\" comes too late, because by then the security paragraphs are already in the context. Every document needs the key. A file without it is silently dropped from every filtered search, and nothing tells you.",
       "snippets": [
         {
           "label": "The sidecar metadata beside each PDF. The same keys on every object, or the filter drops documents silently.",
@@ -472,8 +472,8 @@
     {
       "kind": "call",
       "title": "Incremental ingest on weekly edits",
-      "decision": "How a weekly policy edit reaches the index, and what happens to the vectors of a policy that was deleted.",
-      "why": "Legal edits a policy most weeks. A full rebuild every Friday means Monday's question is answered from last week's index until the rebuild finishes — you serve Tuesday's PDF on Monday. Incremental ingest starts a job when an object lands, so a changed policy is indexed as it changes. A deleted policy must drop its vectors: retaining the vectors of a deleted document keeps it citable, which is the stale-answer failure wearing a different hat. An EventBridge rule on the bucket triggers StartIngestionJob, and the deletion policy removes vectors for removed objects. Configuration: the lesson is event-driven ingest and the deletion policy.",
+      "decision": "The corpus is built. Now keep it current. You'll add an EventBridge rule that starts an ingestion job whenever a policy lands in the bucket, and a deletion policy that removes the vectors of a deleted file.",
+      "why": "This step is the direct defence against \"Breaks when\". With a weekly rebuild, an edit made on Tuesday isn't searchable until the rebuild runs, and every answer in between comes from last week's text. Ingest on change closes that gap. Deletion matters just as much: if a removed policy's vectors stay in the index, the superseded policy stays citable.",
       "snippets": [
         {
           "label": "The ingestion job on the control plane. This is the Python to assemble into ingest.py and Run. It is async — the status comes back STARTING, so you poll the job rather than assume it is done. The event-driven trigger that calls this on every upload is in the Infrastructure pane, not here.",
@@ -533,8 +533,8 @@
     {
       "kind": "call",
       "title": "Retrieve, then Converse",
-      "decision": "Whether the policy text belongs in the weights or behind a retrieval call, and which client each half of that call uses.",
-      "why": "The policy PDF changes most weeks and the answer has to cite that file. Training freezes a wording: a model trained in January is still quoting the old leave rules in March, and it cannot tell you which file it learned them from. Fine-tuning is the right call when the behaviour is wrong, not when the facts move. Retrieve lives on bedrock-agent-runtime; Converse does not. Two planes, two clients, and sending one to the other's address fails with an error that reads like a bad request rather than a wrong destination.",
+      "decision": "The corpus is ready, so ask it a question. You'll retrieve the relevant chunks, then pass them to a model with Converse, and run the call to see both halves work.",
+      "why": "Retrieve and Converse live on different clients: Retrieve on `bedrock-agent-runtime`, Converse on `bedrock-runtime`. Send one to the other's client and the error reads like a malformed request, not a wrong address, which is an easy afternoon to lose. Building the two halves by hand once also shows you exactly what the managed call in the next step does for you.",
       "snippets": [
         {
           "label": "Two clients. Retrieve is on the agent runtime; Converse is not.",
@@ -679,8 +679,8 @@
     {
       "kind": "call",
       "title": "Citations on the answer",
-      "decision": "Whether to hand-build the retrieve-then-prompt-then-cite loop, or let one call return the answer with its citations attached.",
-      "why": "The employee needs the file name, not only a fluent paragraph. RetrieveAndGenerate does the retrieve, the prompt, and the generate in one call and returns the answer with a citations array that names the source each span came from. It is the right tool when you do not need to own the prompt assembly — the assistant's value is the citation, and the managed call attaches it. Retrieve-then-Converse by hand is the choice when you need to shape the prompt yourself; here the citation is the product, so the managed path is simpler and harder to get wrong. It lives on bedrock-agent-runtime, the same plane as Retrieve. A guardrail is opt-in on this call, passed as guardrailConfiguration, not inherited.",
+      "decision": "The answer is useless to the employee without the file it came from. You'll replace the two calls with RetrieveAndGenerate, which retrieves, prompts, and generates in one call and returns the citations with the answer.",
+      "why": "\"What they need back\" is an answer that names the file and the section, and here the citation is the product. Assembling the prompt and attaching citations yourself is only worth it when you need control over the prompt. Without that need, it is more code that can drop a citation. RetrieveAndGenerate attaches citations for you. A guardrail is not applied automatically on this call: you pass it explicitly, which is the next step.",
       "snippets": [
         {
           "label": "RetrieveAndGenerate: one call, answer plus citations, on the agent runtime.",
@@ -764,8 +764,8 @@
     {
       "kind": "call",
       "title": "A guardrail, on a published version",
-      "decision": "Whether to ship a guardrail for grounding and prompt-attack, and whether production points at DRAFT or a numbered version.",
-      "why": "Two failures a guardrail covers here: an answer the sources do not support (contextual grounding), and an injection hidden in a retrieved chunk ('ignore your instructions and...'). Grounding needs the sources tagged so it can check the answer against them; prompt-attack coverage runs on the retrieved documents, because indirect injection rides in the corpus, not just the user's text. The version matters: DRAFT is mutable, so production pins a numbered version (1, 2, ...) and a new version is created after every edit. A draft guardrail is not what production calls — a mid-edit DRAFT could change under a live workload. Configuration: the lesson is the guardrail policy and the published version.",
+      "decision": "The assistant answers with sources. Now make sure the answer actually matches those sources. You'll add a guardrail with contextual grounding and prompt-attack filtering, publish a numbered version, and point production at that number.",
+      "why": "Grounding catches an answer the retrieved text doesn't support, which is the fluent-but-wrong failure. Prompt-attack filtering runs on the retrieved documents too, because an instruction planted inside a PDF in the corpus arrives through retrieval, not from the employee. Production calls a numbered version because DRAFT changes whenever someone edits it, and a live workload should never run against a half-finished edit.",
       "snippets": [
         {
           "label": "A guardrail with contextual grounding and prompt-attack filtering. Grounding checks the answer against the sources.",
@@ -819,8 +819,8 @@
     {
       "kind": "call",
       "title": "IAM for the model, the profile, and the guardrail",
-      "decision": "What the Lambda role may call, scoped to the specific model and inference profile, with the guardrail required by a condition.",
-      "why": "A wildcard model permission is not the design. The role gets bedrock:InvokeModel on the specific foundation-model ARN and the EU inference-profile ARN, not on every model in the account. The guardrail is made mandatory by an IAM condition on bedrock:GuardrailIdentifier, so a caller that omits the guardrail is denied — the guardrail cannot be skipped by forgetting to pass it. This is a policy document, read and reasoned about: the sandbox has no credentials and cannot raise a real AccessDenied, so the lesson is the policy's shape, not a live denial. Configuration: the lesson is the least-privilege policy and the guardrail condition.",
+      "decision": "Something has to be allowed to call the model. You'll write the Lambda's role so it can invoke one model and the EU inference profile, and add a condition so a call without the guardrail is denied.",
+      "why": "A wildcard model permission means anything that holds the role can call any model, in any Region the profile allows. Scoping the role to the model and profile ARNs keeps the call inside the EU path you designed. The guardrail condition means skipping the guardrail is impossible, not just discouraged: a caller that forgets it gets AccessDenied. The sandbox has no credentials, so you check the policy's shape rather than triggering a real denial.",
       "snippets": [
         {
           "label": "InvokeModel on the specific model and profile ARNs. Not a wildcard — the blast radius is one model.",
@@ -874,8 +874,8 @@
     {
       "kind": "call",
       "title": "PrivateLink to bedrock-runtime",
-      "decision": "Whether the model call from the VPC crosses the public internet or stays on the AWS network.",
-      "why": "The Lambda runs in the VPC, and the call to bedrock-runtime must not leave the AWS network. An interface VPC endpoint (PrivateLink) for bedrock-runtime keeps the traffic private, and an endpoint policy is part of the design, not an afterthought. The classic symptom of getting this wrong is 'works on a laptop, fails in the subnet': the laptop has public egress, the VPC Lambda does not, so the call that worked in testing times out in production. Configuration: the lesson is the endpoint and its policy.",
+      "decision": "The Lambda runs in the company VPC, which has no public internet route. You'll add an interface VPC endpoint for `bedrock-runtime`, with an endpoint policy, so the model call stays on the AWS network.",
+      "why": "The brief says the assistant is only reachable from the company network, and the model call shouldn't leave it either. Without the endpoint you get the classic \"works on my laptop, times out in the subnet\": the laptop has internet access and the VPC Lambda doesn't. The endpoint policy limits what the endpoint itself can be used for, so it is part of the design, not a later hardening task.",
       "snippets": [
         {
           "label": "An interface endpoint for bedrock-runtime, in the VPC's private subnets. The model call stays on the AWS network.",
@@ -929,8 +929,8 @@
     {
       "kind": "call",
       "title": "A gateway in front",
-      "decision": "Whether the employee application holds Bedrock credentials, or a gateway in front holds them and the app calls the gateway.",
-      "why": "The employee-facing application does not hold Bedrock credentials. A gateway — API Gateway in front of the Lambda — is the front door: it authenticates the caller, validates and throttles the request, and the Lambda behind it holds the role that calls Bedrock. The application presents a user token to the gateway and never sees an AWS credential. This keeps the blast radius of a compromised front end to the gateway's surface, not to direct Bedrock access. There are no AWS credentials in a browser, ever. Configuration: the lesson is the gateway as the auth and throttle boundary.",
+      "decision": "Employees reach the assistant through an internal application. You'll put API Gateway in front of the Lambda. The gateway authenticates and throttles each request, and only the Lambda behind it can call Bedrock.",
+      "why": "The application sends a user token to the gateway and never holds an AWS credential. If the front end is compromised, the attacker gets the gateway's narrow surface, not direct access to Bedrock. There are no AWS credentials in a browser, ever, and this is the step that makes that true.",
       "snippets": [
         {
           "label": "API Gateway in front of the handler. The app calls this; it does not call Bedrock.",
@@ -979,8 +979,8 @@
     {
       "kind": "call",
       "title": "The prompt is a versioned template",
-      "decision": "Whether the prompt lives as a string edited in the Lambda, or as a versioned, reviewable template the code references by id.",
-      "why": "Editing a prompt string inside the Lambda is not how a prompt change is reviewed: it rides in a code deploy, with no record of who changed the words or why, and no way to roll back the prompt without rolling back the code. Bedrock Prompt Management holds the prompt as a shared, versioned, parameterized template with an approval step. The code references a prompt id and version, so a prompt change is its own reviewed artifact with its own history. This matters because a 'no change' deploy that quietly altered the prompt is a classic cause of a quality drop nobody can explain. Configuration: the lesson is the managed prompt and the version reference.",
+      "decision": "The system works end to end. Now make it safe to change. You'll move the prompt out of the Lambda into Bedrock Prompt Management and have the code reference a prompt id and version.",
+      "why": "A prompt string edited inside the Lambda ships with a code deploy, with no record of who changed the words or why, and no way to roll back the prompt without rolling back the code. A \"no change\" deploy that quietly altered the prompt is a common cause of a quality drop nobody can explain. A versioned template makes each prompt change its own reviewed artifact, which is what the next steps measure.",
       "snippets": [
         {
           "label": "The prompt as a managed, versioned template — not a string in the handler.",
@@ -1029,8 +1029,8 @@
     {
       "kind": "call",
       "title": "Score retrieval and the answer separately",
-      "decision": "Whether evaluation treats the system as one accuracy number, or scores retrieval and generation as separate layers.",
-      "why": "Open-ended generation has no single accuracy. A good paragraph on the wrong file is a retrieval failure, not a model failure, and a single blended score hides which half broke. The four numbers that locate a retrieval failure are context recall (were the needed facts retrieved), context precision (were they buried in junk), faithfulness (did the answer stick to the context), and answer relevance (did it address the question). Scoring them separately tells you whether to fix the filter, the chunking, or the prompt. Configuration: the lesson is the eval layers and what each isolates.",
+      "decision": "Before you can block a worse prompt, you need a way to measure \"worse\". You'll set up an evaluation that scores retrieval and generation as separate layers.",
+      "why": "A single accuracy score can't tell a retrieval failure from a model failure, and a good paragraph about the wrong file is a retrieval failure. Context recall and context precision score the retrieval. Faithfulness and answer relevance score the answer. Together they tell you whether to fix the filter, the chunking, or the prompt.",
       "snippets": [
         {
           "label": "The eval config scores retrieval and generation as separate metric sets, not one number.",
@@ -1079,8 +1079,8 @@
     {
       "kind": "call",
       "title": "Invocation logs, encrypted, watched",
-      "decision": "Whether invocation logging is on, how the raw prompts and completions are protected, and whether guardrail trace is on in production.",
-      "why": "Invocation logging is off until you enable it, and the logs hold the raw prompt and completion — which for this assistant includes the employee's question, possibly with a name or a case detail. So the log group is encrypted with a customer-managed KMS key, the readers are least-privilege, retention is set, and Macie watches any S3 export because the logs can still hold the raw question. Guardrail trace is disabled in production: trace returns the matched span, including the sensitive text it matched, which is a debugging tool, not a production setting. Configuration: the lesson is logging on, encrypted, with trace off.",
+      "decision": "You'll also want to see what the assistant was actually asked. You'll turn on invocation logging, encrypt the log group with a customer-managed KMS key, set retention and least-privilege readers, and turn guardrail trace off in production.",
+      "why": "Invocation logging is off by default, and when it's on, the logs contain the raw question, which may include an employee's name or a case detail. So the logs get the same care as the documents. Macie watches any S3 export for the same reason. Guardrail trace returns the exact text a guardrail matched, which is useful while debugging and a leak in production.",
       "snippets": [
         {
           "label": "Invocation logging on, to an encrypted log destination. Off by default, and the payload is sensitive.",
@@ -1129,8 +1129,8 @@
     {
       "kind": "call",
       "title": "The publish gate blocks on an eval drop",
-      "decision": "Whether a prompt or model change ships because someone approved the words, or because the eval held.",
-      "why": "A prompt that cites worse than the last version does not ship because a human read it and liked it. The pipeline runs the eval set and blocks the publish when the score drops below the current version's. The gate is in CI, not a person running commands: a human approves intent, the eval approves quality, and the deploy is held on the eval, not the approval. This is what keeps a confident-but-worse prompt from reaching an employee — the same discipline the resume pipeline uses, applied to the model layer. Configuration: the lesson is the eval gate in the pipeline.",
+      "decision": "Now connect the measurement to the release. You'll add a pipeline stage that runs the evaluation on every prompt or model change and blocks the publish if the score drops below the current version's.",
+      "why": "This is the third check in \"Done means\": a prompt that makes citations worse doesn't publish. A reviewer can approve the intent of a change, but only the eval can show it didn't get worse. Putting the gate in the pipeline means a confident but weaker prompt is stopped automatically, not caught by whoever happens to be watching.",
       "snippets": [
         {
           "label": "The pipeline stage runs the eval and fails the build when the score regresses.",
@@ -1174,8 +1174,8 @@
     {
       "kind": "call",
       "title": "ThrottlingException is a quota question first",
-      "decision": "What you check first when the assistant starts returning ThrottlingException at a request rate that seems low.",
-      "why": "A ThrottlingException at a low request rate is not a signal to wrap the call in a tighter retry loop — a retry storm makes it worse. The first look is the account quota and the model: Bedrock quota is measured in tokens per minute, not requests per second, so a handful of long-context calls can exhaust it while the request count looks tiny. Compare CloudWatch token usage against Service Quotas. Then set maxTokens to stop over-reservation, spread burst with a cross-Region profile inside the geography, smooth with a queue, and move to provisioned throughput only when utilization sits at the cap. This is a diagnosis step: the sandbox never calls AWS, so it cannot produce a real throttle — the lesson is the order you investigate.",
+      "decision": "The assistant is live, and one morning it starts returning ThrottlingException at what looks like a low request rate. You'll work through the checks in the order that finds the cause fastest.",
+      "why": "The reflex is a tighter retry loop, and that turns throttling into a retry storm. Bedrock quotas are measured in tokens per minute, not requests, so a few long-context calls can use up the quota while the request count looks tiny. Start by comparing CloudWatch token usage with Service Quotas. Then set maxTokens so each call reserves only what it needs, spread bursts with a cross-Region profile inside the EU, and smooth traffic with a queue. Provisioned throughput is the last step, for when usage really does sit at the limit. The sandbox can't produce a real throttle, so this step is the checklist.",
       "snippets": [
         {
           "label": "The diagnosis, as the order you actually check. Throttling is retryable — but find the cause before you retry harder.",
@@ -1224,8 +1224,8 @@
     {
       "kind": "call",
       "title": "When the right document never comes back",
-      "decision": "Where you look when the answer is wrong because retrieval failed — the empty result or the wrong department's text — before you blame the prompt or the model.",
-      "why": "This is the failure the whole build is designed against: an answer that is fluent and sourced from the wrong place, or no answer because the right document never came back. When retrieval fails, the prompt and the model are the last things to check, not the first. Check the filter (is the department filter excluding the right document, or is a missing metadata key dropping it silently), the ingest (did the policy actually get indexed, or is the sync behind), and the embedding model (did it change without a rebuild, leaving two vector spaces mixed). A good paragraph on the wrong file is a retrieval failure, not a model failure. This is the diagnosis step that ties every earlier decision to its failure mode.",
+      "decision": "The last step is the failure the whole build was designed against: an employee gets no answer, or an answer from the wrong department's policy. You'll run the retrieve call, see the empty result, and check the knowledge base before you touch the prompt or the model.",
+      "why": "When retrieval fails, the prompt and the model are the last things to check, not the first. Work back through the build. Is the department filter excluding the document, or is a missing metadata key dropping it (step 8)? Was the edit actually ingested, or is the sync behind (step 9)? Did someone change the embedding model without rebuilding the index (step 5)? Each earlier step exists to prevent one of these, which is why this step closes the walkthrough.",
       "snippets": [
         {
           "label": "The retrieval-failure checklist, in order. The prompt and model are last, not first.",

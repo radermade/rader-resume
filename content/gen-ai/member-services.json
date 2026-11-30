@@ -16,24 +16,68 @@
       "title": "The system",
       "diagram": {
         "groups": [
-          { "id": "acct", "label": "AWS Account" }
+          {
+            "id": "acct",
+            "label": "AWS Account"
+          }
         ],
         "nodes": [
-          { "id": "member", "label": "Member chat", "flowsTo": ["agent"] },
-          { "id": "agent", "label": "AgentCore Runtime", "icon": "bedrock", "group": "acct", "flowsTo": ["gateway", "model"] },
-          { "id": "model", "label": "Amazon Bedrock", "icon": "bedrock", "group": "acct" },
-          { "id": "gateway", "label": "AgentCore Gateway", "icon": "api-gateway", "group": "acct", "flowsTo": ["orderapi"] },
-          { "id": "orderapi", "label": "Order REST API", "group": "acct" },
-          { "id": "review", "label": "Step Functions + SNS", "group": "acct" },
-          { "id": "role", "label": "IAM tool roles", "icon": "iam", "group": "acct" }
+          {
+            "id": "member",
+            "label": "Member chat",
+            "flowsTo": [
+              "agent"
+            ]
+          },
+          {
+            "id": "agent",
+            "label": "AgentCore Runtime",
+            "icon": "bedrock",
+            "group": "acct",
+            "flowsTo": [
+              "gateway",
+              "model"
+            ]
+          },
+          {
+            "id": "model",
+            "label": "Amazon Bedrock",
+            "icon": "bedrock",
+            "group": "acct"
+          },
+          {
+            "id": "gateway",
+            "label": "AgentCore Gateway",
+            "icon": "api-gateway",
+            "group": "acct",
+            "flowsTo": [
+              "orderapi"
+            ]
+          },
+          {
+            "id": "orderapi",
+            "label": "Order REST API",
+            "group": "acct"
+          },
+          {
+            "id": "review",
+            "label": "Step Functions + SNS",
+            "group": "acct"
+          },
+          {
+            "id": "role",
+            "label": "IAM tool roles",
+            "icon": "iam",
+            "group": "acct"
+          }
         ]
       }
     },
     {
       "kind": "call",
       "title": "A new agent starts on AgentCore",
-      "decision": "Whether to build this new agent as a classic Bedrock Agent or on AgentCore, given there is nothing already running to preserve.",
-      "why": "There is no classic agent here to keep compatible with. For a new agent, AgentCore is the current path: a managed runtime for the agent loop, a gateway to expose existing APIs as tools, and the primitives for sessions and return-of-control this scenario needs. Starting a brand-new build on the classic Agents stack would be choosing the older model for a greenfield case — the opposite of the benefits-agent scenario, where a classic agent already exists and is kept. Configuration: the lesson is choosing AgentCore for a new build, and recognizing that 'new agent' is the deciding fact.",
+      "decision": "A club member asks where order 4412 is, and sometimes asks for a refund in the same thread. An order REST API already exists, but no agent does. You start the build by creating an `AgentCore` Runtime for it, instead of a classic Bedrock Agent.",
+      "why": "There is no classic agent here to keep compatible with, so nothing argues for the older stack. `AgentCore` is the current path for a new agent. It gives you a managed runtime for the agent loop, a gateway that exposes existing APIs as tools, and the session and return-of-control primitives this scenario needs. Starting a new build on classic Agents would pick the older model for a greenfield case. That is the opposite of the benefits-agent scenario, where a classic agent already exists and is kept.",
       "snippets": [
         {
           "label": "An AgentCore Runtime for the new agent. Managed loop, sessions, and the hooks for return-of-control.",
@@ -76,9 +120,99 @@
     },
     {
       "kind": "call",
+      "title": "Gateway exposes the REST API as MCP tools",
+      "decision": "The runtime exists, but the agent has nothing to call yet. The order service is a working REST API, so you add an `AgentCore` Gateway with a target built from the API's spec. The gateway exposes its operations as MCP tools.",
+      "why": "The member needs a shipment status drawn from the real order, and the order service already produces it. The gateway handles auth and transformation, so the agent can call that service as it is. Rewriting the order API as bespoke Lambda tools would duplicate a service that already works and leave a second copy to keep in sync. Every tool in the steps that follow is reached through this gateway.",
+      "snippets": [
+        {
+          "label": "A gateway target that exposes the existing order API as MCP tools from its spec.",
+          "language": "typescript",
+          "source": "const gateway = new CfnGateway(this, 'OrderGateway', {\n  name: 'member-orders',\n  protocolType: 'MCP',\n});\nconst target = new CfnGatewayTarget(this, 'OrderApiTarget', {\n  gatewayIdentifier: gateway.attrGatewayId,\n  targetConfiguration: { mcp: { openApiSchema: { s3: { uri: orderApiSpecUri } } } },\n});"
+        }
+      ],
+      "infrastructure": "// AgentCore Gateway turns the existing order REST API into MCP tools from its OpenAPI spec, handling auth and shape at the gateway. The order service is not rewritten. Reimplementing it as bespoke Lambda tools would duplicate a working service and create a second thing to keep in sync.",
+      "workbench": {
+        "open": "stack.ts",
+        "files": [
+          {
+            "path": "stack.ts",
+            "body": "// Assemble the gateway and its target from the snippet on the left.\n// Configuration step: nothing to Run.\n//\n// The goal: the existing order API is exposed as MCP tools via the gateway,\n// not rewritten into agent-native code.\n"
+          },
+          {
+            "path": "NOTES.md",
+            "body": "The gateway is the 'do not rewrite the backend' primitive. It reads the\nOpenAPI spec and presents each operation as an MCP tool, so the agent calls\nget_order_status and the gateway maps it to the real GET /orders/{id}. This\nis also where tool-level auth lives, which matters for the IAM step: the\nrefund operation and the lookup operation can be exposed with different\ncredentials, so the lookup role genuinely cannot call the refund operation.\n"
+          }
+        ],
+        "responses": [],
+        "checks": [
+          {
+            "pattern": "CfnGateway",
+            "present": true,
+            "message": "An AgentCore Gateway fronts the agent's tools, exposing the existing API rather than a rewrite."
+          },
+          {
+            "pattern": "openApiSchema",
+            "present": true,
+            "message": "The gateway target reads the order API's OpenAPI spec and exposes its operations as MCP tools, so the service is adapted, not reimplemented."
+          },
+          {
+            "pattern": "protocolType: 'MCP'",
+            "present": true,
+            "message": "The gateway speaks MCP to the agent, the adapter between the tool protocol and the existing REST API."
+          }
+        ]
+      }
+    },
+    {
+      "kind": "call",
+      "title": "A schema specific enough to pick the right tool",
+      "decision": "With the order API reachable as tools, you define what the model sees of them. You write two schemas: the status tool takes an `orderId`, and the refund tool takes an `orderId`, an `amount`, and a `reason`. The refund schema states that it needs human confirmation and does not complete a refund.",
+      "why": "A refund must not be reachable by accident, and that is the \"breaks when\" in the brief. If the lookup and the refund shared a vague `do_order(action, orderId)`, the model would infer intent from a free-text field. A tracking question phrased oddly could then slip into the refund branch. With distinct shapes, the refund tool is hard to select by mistake. A catch-all operation pushes that risk onto the model's reading of an ambiguous string.",
+      "snippets": [
+        {
+          "label": "Two specific schemas. The refund schema's shape and description make it hard to pick by accident.",
+          "language": "typescript",
+          "source": "const orderStatusSchema = {\n  type: 'object',\n  properties: { orderId: { type: 'string', description: 'The order to look up status for.' } },\n  required: ['orderId'],\n};\nconst refundSchema = {\n  type: 'object',\n  description: 'Request a refund. Requires human confirmation; does not complete a refund.',\n  properties: { orderId: { type: 'string' }, amount: { type: 'number' }, reason: { type: 'string' } },\n  required: ['orderId', 'amount', 'reason'],\n};"
+        }
+      ],
+      "infrastructure": "// The schemas are specific so the model cannot confuse the tools. A vague do_order(action, orderId) forces the model to infer intent from a string, and a mis-read puts a tracking turn on the refund path. Distinct shapes, and a refund description that states 'requires human confirmation', make the dangerous tool hard to select by accident.",
+      "workbench": {
+        "open": "stack.ts",
+        "files": [
+          {
+            "path": "stack.ts",
+            "body": "// Assemble the two tool schemas from the snippet on the left.\n// Configuration step: nothing to Run.\n//\n// The goal: schemas specific enough that 'where is my order' and 'refund\n// it' cannot collapse into one ambiguous operation.\n"
+          },
+          {
+            "path": "NOTES.md",
+            "body": "The schema is a guardrail, not just an interface. A good tool schema makes\nthe right tool obvious and the wrong tool awkward: required fields the\nwrong intent cannot fill, descriptions that state the tool's limits,\nnames that do not overlap. The catch-all do_order is the anti-pattern — it\nmoves the whole tool-choice decision into the model's interpretation of a\nfree-text action, which is exactly where the refund decision must not live.\n"
+          }
+        ],
+        "responses": [],
+        "checks": [
+          {
+            "pattern": "Requires human confirmation",
+            "present": true,
+            "message": "The refund schema's description states it requires human confirmation and does not complete a refund — the schema carries the limit."
+          },
+          {
+            "pattern": "required: ['orderId', 'amount', 'reason']",
+            "present": true,
+            "message": "The refund tool's required fields are specific, so the wrong intent cannot fill them and the tool is hard to pick by accident."
+          },
+          {
+            "pattern": "do_order",
+            "present": false,
+            "message": "No vague catch-all operation. A single do_order forces the model to infer intent from a string, which is where a tracking turn slips onto the refund path."
+          }
+        ]
+      }
+    },
+    {
+      "kind": "call",
       "title": "The model chooses the tool",
-      "decision": "Whether the conversation follows a fixed workflow, or the model chooses which tool to call as the turn unfolds.",
-      "why": "The path is not knowable in advance. A tracking question might be answered from one order lookup, or need a second call for shipment status, and 'refund it' can appear halfway through. A fixed workflow — lookup, reply, done — cannot see the refund request arrive mid-turn, so it either misses it or mishandles it. The model choosing the tool per turn handles the branch: it calls the lookup for status and recognizes the refund as a different path. Configuration: the lesson is tool-choice over a fixed graph. The losing choice is the hardcoded workflow, simpler until the conversation changes direction, which is always.",
+      "decision": "Both tools now have schemas. You declare them to `Converse` as a tool config and leave the order of calls to the model. Each turn, the model picks the tool the turn needs, and your code does not sequence them.",
+      "why": "The path through a conversation is not known in advance. A tracking question might be answered from one order lookup, or might need a second call for shipment status, and \"refund it\" can arrive halfway through. A fixed workflow of lookup, reply, done cannot see the refund request arrive mid-turn, so it misses it or mishandles it. A hardcoded workflow is simpler until the conversation changes direction, which it always does. When the model chooses per turn, it calls the lookup for status and treats the refund as a different path.",
       "snippets": [
         {
           "label": "The tools the model may choose from, declared to Converse. The model picks per turn; the code does not sequence them.",
@@ -122,8 +256,8 @@
     {
       "kind": "call",
       "title": "The Converse tool turn, your code runs the tool",
-      "decision": "Who executes the tool the model chose, and whether the model ever holds the order API's credentials.",
-      "why": "In the Converse tool-use protocol the model returns a toolUse block — the tool name and the arguments it wants — and stops. Your code runs the tool against the order API and returns a toolResult on the next turn. The model never calls the API and never holds its credentials: it proposes a call, your code decides whether and how to make it. This is runnable: the Converse call returns a toolUse for get_order_status, and your code would run it and feed the result back. The losing shape is giving the model direct API access, which collapses the boundary the whole design depends on — especially for the refund tool.",
+      "decision": "The model can now choose between tools, so the next question is who runs the one it picks. You call `Converse` with a tool config and watch the model return a `toolUse` block for `get_order_status` and stop. Your code is the part that runs the tool and sends back a `toolResult`.",
+      "why": "With the `Converse` tool-use protocol, the model returns the tool name and the arguments it wants, then stops. It never calls the order API and never holds its credentials. It proposes a call, and your code decides whether and how to make it. Giving the model direct API access would remove that boundary, and the whole design depends on it, most of all for the refund tool. In the sandbox, the `Converse` call returns the `toolUse` for `get_order_status`, and you read it as your code would.",
       "snippets": [
         {
           "label": "The tool config: one tool, get_order_status, with a JSON schema for its input. The model can only propose calls to tools listed here.",
@@ -204,8 +338,8 @@
     {
       "kind": "call",
       "title": "Validate arguments before the API",
-      "decision": "Whether the model's tool arguments go straight to the order API, or are validated first.",
-      "why": "The model can invent an order id, a negative amount, or a refund for an order never looked up. Those arguments must be validated before they reach the API: the order id belongs to the session's member, the amount is positive and within the order total, the order exists. A model-invented order id does not get to the refund path. This is runnable: the lookup returns a real order the validator checks against, and a fabricated id fails. The losing shape is trusting the model's arguments because they are well-formed JSON — well-formed and correct are different, and the gap is where a hallucinated refund lives.",
+      "decision": "Your code now holds a proposed call from the model, and that call is not safe to run yet. You look up the real order through the `AgentCore` runtime. Then you check the model's arguments against that order and the session before any API call.",
+      "why": "The model can invent an order id, a negative amount, or a refund for an order that was never looked up. Valid JSON does not mean correct arguments, and a hallucinated refund lives in that gap. So the order id must belong to the session's member, the amount must be positive and within the order total, and the order must exist. A model-invented order id then never reaches the refund path. In the sandbox, the real order passes the validator and a fabricated id is rejected.",
       "snippets": [
         {
           "label": "Validate the tool arguments against the session and the order before any API call.",
@@ -269,99 +403,9 @@
     },
     {
       "kind": "call",
-      "title": "A schema specific enough to pick the right tool",
-      "decision": "Whether the tools share a vague operation, or each has a schema specific enough that the model cannot confuse them.",
-      "why": "If the lookup and the refund share a vague do_order(action, orderId), the model infers intent from a free-text field, and a tracking question phrased oddly can slip into the refund branch. The schema is a safety control: the status tool takes an orderId; the refund tool takes an orderId, an amount, and a reason, and is documented as requiring human confirmation. Distinct shapes make the refund tool hard to select by accident. Configuration: the lesson is schema specificity as a guardrail. The losing choice is the catch-all operation, which pushes the tool-choice risk onto the model's reading of an ambiguous string.",
-      "snippets": [
-        {
-          "label": "Two specific schemas. The refund schema's shape and description make it hard to pick by accident.",
-          "language": "typescript",
-          "source": "const orderStatusSchema = {\n  type: 'object',\n  properties: { orderId: { type: 'string', description: 'The order to look up status for.' } },\n  required: ['orderId'],\n};\nconst refundSchema = {\n  type: 'object',\n  description: 'Request a refund. Requires human confirmation; does not complete a refund.',\n  properties: { orderId: { type: 'string' }, amount: { type: 'number' }, reason: { type: 'string' } },\n  required: ['orderId', 'amount', 'reason'],\n};"
-        }
-      ],
-      "infrastructure": "// The schemas are specific so the model cannot confuse the tools. A vague do_order(action, orderId) forces the model to infer intent from a string, and a mis-read puts a tracking turn on the refund path. Distinct shapes, and a refund description that states 'requires human confirmation', make the dangerous tool hard to select by accident.",
-      "workbench": {
-        "open": "stack.ts",
-        "files": [
-          {
-            "path": "stack.ts",
-            "body": "// Assemble the two tool schemas from the snippet on the left.\n// Configuration step: nothing to Run.\n//\n// The goal: schemas specific enough that 'where is my order' and 'refund\n// it' cannot collapse into one ambiguous operation.\n"
-          },
-          {
-            "path": "NOTES.md",
-            "body": "The schema is a guardrail, not just an interface. A good tool schema makes\nthe right tool obvious and the wrong tool awkward: required fields the\nwrong intent cannot fill, descriptions that state the tool's limits,\nnames that do not overlap. The catch-all do_order is the anti-pattern — it\nmoves the whole tool-choice decision into the model's interpretation of a\nfree-text action, which is exactly where the refund decision must not live.\n"
-          }
-        ],
-        "responses": [],
-        "checks": [
-          {
-            "pattern": "Requires human confirmation",
-            "present": true,
-            "message": "The refund schema's description states it requires human confirmation and does not complete a refund — the schema carries the limit."
-          },
-          {
-            "pattern": "required: ['orderId', 'amount', 'reason']",
-            "present": true,
-            "message": "The refund tool's required fields are specific, so the wrong intent cannot fill them and the tool is hard to pick by accident."
-          },
-          {
-            "pattern": "do_order",
-            "present": false,
-            "message": "No vague catch-all operation. A single do_order forces the model to infer intent from a string, which is where a tracking turn slips onto the refund path."
-          }
-        ]
-      }
-    },
-    {
-      "kind": "call",
-      "title": "Gateway exposes the REST API as MCP tools",
-      "decision": "Whether to rewrite the order service for the agent, or expose the existing REST API as tools through AgentCore Gateway.",
-      "why": "The order REST API already exists and works. AgentCore Gateway takes an API spec and exposes its operations as MCP tools the agent can call, with auth and transformation handled at the gateway — so you do not rewrite the order service into agent-native tools. The gateway is the adapter between the agent's tool protocol and the API you already have. Configuration: the lesson is the gateway as the API-to-tools adapter. The losing choice is reimplementing the order API as bespoke Lambda tools, duplicating a service that already exists and creating a second thing to keep in sync.",
-      "snippets": [
-        {
-          "label": "A gateway target that exposes the existing order API as MCP tools from its spec.",
-          "language": "typescript",
-          "source": "const gateway = new CfnGateway(this, 'OrderGateway', {\n  name: 'member-orders',\n  protocolType: 'MCP',\n});\nconst target = new CfnGatewayTarget(this, 'OrderApiTarget', {\n  gatewayIdentifier: gateway.attrGatewayId,\n  targetConfiguration: { mcp: { openApiSchema: { s3: { uri: orderApiSpecUri } } } },\n});"
-        }
-      ],
-      "infrastructure": "// AgentCore Gateway turns the existing order REST API into MCP tools from its OpenAPI spec, handling auth and shape at the gateway. The order service is not rewritten. Reimplementing it as bespoke Lambda tools would duplicate a working service and create a second thing to keep in sync.",
-      "workbench": {
-        "open": "stack.ts",
-        "files": [
-          {
-            "path": "stack.ts",
-            "body": "// Assemble the gateway and its target from the snippet on the left.\n// Configuration step: nothing to Run.\n//\n// The goal: the existing order API is exposed as MCP tools via the gateway,\n// not rewritten into agent-native code.\n"
-          },
-          {
-            "path": "NOTES.md",
-            "body": "The gateway is the 'do not rewrite the backend' primitive. It reads the\nOpenAPI spec and presents each operation as an MCP tool, so the agent calls\nget_order_status and the gateway maps it to the real GET /orders/{id}. This\nis also where tool-level auth lives, which matters for the IAM step: the\nrefund operation and the lookup operation can be exposed with different\ncredentials, so the lookup role genuinely cannot call the refund operation.\n"
-          }
-        ],
-        "responses": [],
-        "checks": [
-          {
-            "pattern": "CfnGateway",
-            "present": true,
-            "message": "An AgentCore Gateway fronts the agent's tools, exposing the existing API rather than a rewrite."
-          },
-          {
-            "pattern": "openApiSchema",
-            "present": true,
-            "message": "The gateway target reads the order API's OpenAPI spec and exposes its operations as MCP tools, so the service is adapted, not reimplemented."
-          },
-          {
-            "pattern": "protocolType: 'MCP'",
-            "present": true,
-            "message": "The gateway speaks MCP to the agent, the adapter between the tool protocol and the existing REST API."
-          }
-        ]
-      }
-    },
-    {
-      "kind": "call",
       "title": "Return of control for the refund",
-      "decision": "Whether the refund tool completes in the agent, or returns control to the club's own process for a person to confirm.",
-      "why": "The refund must not be a tool the model completes. Return of control is the mechanism: when the agent selects the refund path, instead of executing it, control returns to the caller — the club's process — with the proposed refund, and a person confirms it there. The model proposes; the club's process decides and acts. This is the structural answer to the Breaks when: the model cannot move money because the money-moving step is not wired to the model's output at all, it is wired to a human decision. Configuration: the lesson is return-of-control on the refund. The losing choice is a refund tool that calls the refund API directly, which is the Breaks when built in.",
+      "decision": "Validation catches bad arguments, but a valid refund request is still a request to move money. You mark the `request_refund` tool as return-of-control. When the agent selects it, the proposed refund goes back to the club's own process for a person to confirm.",
+      "why": "This is the structural answer to the brief's \"breaks when\": the model moves money. Nothing in the model's output is wired to the refund API. The money-moving step is wired to a human decision, so the model proposes and the club's process decides and acts. A refund tool that calls the refund API directly would build the failure in. A refund completed without a person is a loss and a regulatory problem at once. It delivers the second check in \"done means\": a refund request reaches a reviewer and does not move money on the model's say-so.",
       "snippets": [
         {
           "label": "The refund tool returns control instead of executing. The caller's process, not the model, completes it.",
@@ -405,8 +449,8 @@
     {
       "kind": "call",
       "title": "A task token with a timeout, SNS to the reviewer",
-      "decision": "How the paused refund turn waits for a human, and what happens if the confirmation never comes.",
-      "why": "When control returns for a refund, the turn pauses waiting for a person. A Step Functions task token holds that pause: the workflow parks on waitForTaskToken, an SNS notification reaches the reviewer, and the token resumes the workflow when they confirm. The timeout is the essential part — a confirmation that never arrives must end the turn, not hang forever. Without a timeout, an abandoned review is a stuck execution. Configuration: the lesson is the token plus the timeout plus the notification. The losing choice is a pause with no timeout, which turns an unreviewed refund into a workflow that never completes and a member who never hears back.",
+      "decision": "Control has returned for a refund, so the turn now has to wait for a person. You hold the pause with a Step Functions task token on `waitForTaskToken` and send an SNS notification to the reviewer. The reviewer's confirmation resumes the workflow, and a timeout ends the turn if no confirmation arrives.",
+      "why": "The reviewer in the brief only helps if the request reaches them and the turn cannot wait forever for them. The notification delivers the request. The timeout is the essential part, because a confirmation that never arrives must end the turn instead of hanging it. A pause with no timeout leaves an abandoned review as a stuck execution, and a member who never hears back.",
       "snippets": [
         {
           "label": "A waitForTaskToken step with a timeout, and an SNS publish to the reviewer. A confirmation that never arrives ends the turn.",
@@ -450,8 +494,8 @@
     {
       "kind": "call",
       "title": "A step cap, a tool timeout, a definition of done",
-      "decision": "What stops the agent from calling tools indefinitely, and how it knows the turn is finished.",
-      "why": "An agent loop with no limit keeps calling tools because the answer could always be a little more complete. Three bounds stop that: a step cap (a maximum number of tool calls per turn), a per-tool timeout (a slow API does not stall the turn), and an explicit definition of done (the condition under which the agent stops and replies). Without them a runaway loop burns tokens and latency chasing a marginally better answer. Configuration: the lesson is the three bounds. The losing choice is an unbounded loop, a cost and latency problem on a good day and a wedged turn on a bad one.",
+      "decision": "The refund path now ends cleanly, but the loop around every turn still has no limits. You add three bounds. A step cap limits the tool calls per turn. A per-tool timeout keeps a slow API from stalling the turn. A definition of done states when the agent stops and replies.",
+      "why": "An agent loop with no limit keeps calling tools, because the answer could always be a little more complete. Without these bounds, a runaway loop burns tokens and latency chasing a marginally better answer. An unbounded loop is a cost and latency problem on a good day and a wedged turn on a bad one. The member asked where order 4412 is, and the reply should arrive once the status is known.",
       "snippets": [
         {
           "label": "The three bounds: a step cap, a tool timeout, and a done condition.",
@@ -495,8 +539,8 @@
     {
       "kind": "call",
       "title": "IAM is the blast radius",
-      "decision": "Whether the lookup and the refund run under one role, or separate roles so the lookup cannot reach the refund API.",
-      "why": "The tool role is the real blast radius. If the lookup tool and the refund path share a role that can call both, then a compromised or misdirected lookup can reach the refund API — the application-layer controls (schema, validation, return of control) are the only thing standing between a wrong turn and a refund. Separate roles make it structural: the lookup role can call the status operation and nothing on the refund API, so even a fully hijacked lookup cannot move money. Configuration: the lesson is per-tool least privilege. The losing choice is one agent role with both permissions, which makes IAM agree with the worst case instead of preventing it.",
+      "decision": "The loop has limits, so you turn to what the tools are allowed to touch. You give the lookup tool and the refund path separate roles. The lookup role can call the status operation and nothing on the refund API.",
+      "why": "The tool role is the real blast radius. If one role can call both, then a compromised or misdirected lookup can reach the refund API. The schema, validation, and return of control would be the only things standing between a wrong turn and a refund. With separate roles, even a fully hijacked lookup cannot move money. One agent role with both permissions makes IAM agree with the worst case instead of preventing it. This keeps the brief's \"breaks when\" closed even if the application-layer controls fail.",
       "snippets": [
         {
           "label": "Two roles: the lookup role reaches only the status operation, the refund proposal role reaches only the review topic.",
@@ -540,8 +584,8 @@
     {
       "kind": "call",
       "title": "Trace off once the path is understood",
-      "decision": "Whether agent trace stays on in production, given the trace holds the order details.",
-      "why": "Trace is invaluable while debugging the tool-choice path: it shows which tool the model picked and why. But the trace holds the order details — the member's order, amounts, the arguments — so leaving it on in production is logging sensitive data on every turn. Trace is a debugging tool, turned off once the path is understood. Configuration: the lesson is trace off in production. The losing choice is leaving trace on because it was useful during development, which quietly accumulates order data in logs the review never scoped for it.",
+      "decision": "The agent is built and bounded, and you have been reading its trace to see which tool the model picked. Before production, you decide what happens to that trace. You turn it on in dev and off in prod.",
+      "why": "Trace is useful while you debug the tool-choice path, because it shows which tool the model picked and why. But it holds the member's order, the amounts, and the arguments. Leaving it on in production logs that data on every turn. It also quietly builds up order data in logs the review never scoped for it. Leaving trace on because it helped during development is the losing choice here.",
       "snippets": [
         {
           "label": "Trace enabled only outside production. In production it is off, because the trace holds the order.",
@@ -585,8 +629,8 @@
     {
       "kind": "call",
       "title": "A tool-choice eval",
-      "decision": "Whether the eval scores only the final sentence, or whether the agent chose the right tool.",
-      "why": "An agent can produce a perfectly fluent reply while having done the wrong thing — answered a refund request with the lookup tool, or completed a task the wrong way. Scoring only the output sentence misses this: the words read fine. A tool-choice eval checks the trajectory — did the agent call the right tool for the turn — and fails the run that finished with the wrong tool even when the sentence is good. For this agent, a turn that 'handled' a refund via the lookup tool is a failure regardless of how it reads. Configuration: the lesson is evaluating the tool trajectory, not just the text. The losing choice is a text-only eval that passes a dangerous wrong-tool run.",
+      "decision": "Everything so far is built to keep the refund away from the lookup tool, and you now need to check that it works. You write an eval that scores which tool the agent chose, and not only the final sentence.",
+      "why": "An agent can write a fluent reply while having done the wrong thing, such as answering a refund request with the lookup tool. A text-only eval passes that run because the words read fine, and that is a dangerous wrong-tool run. For this agent, a turn that handled a refund through the lookup tool is a failure however it reads. The tool-choice eval checks the trajectory and fails it. That is the third check in \"done means\": an eval fails the run that finished the task with the wrong tool.",
       "snippets": [
         {
           "label": "The eval asserts the tool trajectory, not just the final text. A refund turn must have chosen the refund path.",
@@ -630,8 +674,8 @@
     {
       "kind": "call",
       "title": "The session that hangs because the result was never posted",
-      "decision": "What to do when a session is stuck after a tool ran but never returned its result to the agent.",
-      "why": "The agent loop is: the model asks for a tool, your code runs it, your code posts the result back to the session, the loop continues. If the tool ran but the result was never posted — the code crashed after calling the API, or the post failed silently — the session hangs waiting for a result that will never come. The fix is to post the tool result to that session, resuming the loop where it stalled. It is not to start a new agent, which loses the conversation and the member's context. This is runnable: posting the missing result to the stuck session resumes it. The losing move is treating a stalled session as a broken agent and restarting from zero.",
+      "decision": "The agent is in production, and a session has stopped answering. The tool ran, but its result never reached the agent. You post the missing tool result to that session, and the loop resumes where it stalled.",
+      "why": "The agent loop has four parts. The model asks for a tool, your code runs it, your code posts the result to the session, and the loop continues. If your code crashed after calling the API, or the post failed silently, the session waits for a result that will never come. It is paused, not broken. Restarting from zero as if the agent were broken would lose the conversation and the member's context. Posting the missing result resumes it. In the sandbox, posting the result to the stuck session resumes it.",
       "snippets": [
         {
           "label": "The agent-core runtime client, pointed at the stuck session.",

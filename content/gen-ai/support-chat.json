@@ -71,8 +71,8 @@
     {
       "kind": "call",
       "title": "Stream through API Gateway",
-      "decision": "Whether the answer is buffered in the Lambda and returned whole, or streamed token-by-token to the caller.",
-      "why": "The caller is watching the reply appear. A buffered Lambda holds the entire answer until it is complete and then returns it, so the page stays blank for the whole generation — four seconds of nothing, the bug they file even when the answer is right. Streaming sends tokens as the model produces them, through a streaming-capable path, so the first token reaches the caller almost immediately. This is a configuration step: ConverseStream returns a binary event stream the sandbox cannot fake, so you assemble the streaming handler and the API Gateway integration that forwards it. The losing choice is the buffered Converse that waits for the full completion before the caller sees anything.",
+      "decision": "Before you build anything, think about the caller. They are watching the reply appear, and a blank page for four seconds is the bug they file. You write the Lambda handler to stream with `ConverseStream`, forwarding each text delta as it arrives, and connect it through API Gateway.",
+      "why": "A buffered Lambda holds the whole answer until it is complete, so the page stays blank for the entire generation, even when the final answer is right. Streaming sends tokens as the model produces them, so the first token reaches the caller almost immediately. That is the first check in \"Done means\": the caller sees tokens quickly. `ConverseStream` returns a binary event stream that the sandbox cannot fake, so here you assemble the handler and the integration without running them. Buffered `Converse`, which waits for the full completion before the caller sees anything, is the losing choice.",
       "snippets": [
         {
           "label": "A streaming handler: ConverseStreamCommand, with each text delta written to the response stream as it arrives.",
@@ -126,8 +126,8 @@
     {
       "kind": "call",
       "title": "Prompt cache, stable prefix first",
-      "decision": "What goes before the cache point and what goes after, so the cacheable prefix never contains account data.",
-      "why": "Prompt caching reuses the model's work on a stable prefix across requests. The system prompt and tool schemas change rarely, so they go first, before the cache point. The caller's account data and the retrieved chunks change every turn, so they go after. Put the cache point before the user text and the chunks: the account number is never in the cached prefix. Order it wrong and you are either caching per-caller (no reuse) or risking one caller's data in another's cached prefix. This is runnable: Converse with a cachePoint returns cache-write then cache-read metrics. The losing choice is a cache point after the variable content, which caches nothing reusable.",
+      "decision": "The reply streams now, but every turn still pays to reprocess the same system prompt and tool schemas. You call `Converse` with a `cachePoint` placed after the system prompt and tools, so the caller's account data and the retrieved chunks come after it.",
+      "why": "Prompt caching reuses the model's work on a stable prefix. The system prompt and tool schemas change rarely, so they go before the cache point. The account data and chunks change every turn, so they go after it. With that order, the account number is never inside the cached prefix, which protects the line in \"Breaks when\" about a cached answer carrying someone else's balance. Put the cache point after the variable content and you cache nothing reusable. Put caller data before it and you risk one caller's data sitting in a prefix another caller reads. The call returns cache-write and then cache-read metrics so you can see it working.",
       "snippets": [
         {
           "label": "The stable prefix (system + tools) before the cache point; the account data and chunks after it.",
@@ -200,8 +200,8 @@
     {
       "kind": "call",
       "title": "A timestamp broke the prefix",
-      "decision": "What to do when both cache metrics read zero because a timestamp was added to the prefix.",
-      "why": "Someone added the current time to the system prompt and now cacheWriteInputTokens and cacheReadInputTokens are both a legitimate zero on every call. The prefix changes every second, so nothing is ever a cache hit, and there is nothing to read. The instinct is to suspect the cache is misconfigured and force a hit; the real fix is to take the timestamp out of the prefix. A cache only works on bytes that repeat. This is a diagnosis step: the sandbox cannot reproduce the timing, so the lesson is reading the zero metrics correctly — the prefix is no longer stable. The losing move is fighting the cache config instead of removing the thing that varies.",
+      "decision": "The cache worked, and then someone added the current time to the system prompt. `cacheWriteInputTokens` and `cacheReadInputTokens` are now both zero on every call. You read those two zeros as a symptom and look for what varies in the prefix.",
+      "why": "Both zeros are legitimate, not an error. The prefix changes every second, so no request ever matches the cached bytes and there is nothing to read back. A cache only works on bytes that repeat. The tempting move is to suspect the cache configuration and try to force a hit. The fix is to take the timestamp out of the prefix, which also keeps the stable-prefix rule from the previous step true. The sandbox cannot reproduce the timing, so this step is a reading exercise and has nothing to run.",
       "snippets": [
         {
           "label": "The diagnosis: zero on both cache metrics means the prefix is not stable. Find what varies.",
@@ -245,8 +245,8 @@
     {
       "kind": "call",
       "title": "Model choice lives in AppConfig",
-      "decision": "Whether the small-model/large-model choice is hardcoded in the service, or read from AppConfig so it changes without a deploy.",
-      "why": "Easy turns can use a small, cheap, fast model; a dispute needs a larger one. Which model a turn uses is a choice you will tune repeatedly as you learn the traffic — and tuning it must not require a code deploy of the service. AppConfig holds the model id and the routing rule, the handler reads it at runtime, and changing the model is a config change with its own rollout and rollback. Configuration: the lesson is the model id in AppConfig, not a constant in the handler. The losing choice is a hardcoded model id, which turns every routing tweak into a deploy and couples a config decision to a code release.",
+      "decision": "The prefix is stable and cached, so next you look at which model answers each turn. You store the model id and the routing rule in AppConfig, and the handler reads them at runtime.",
+      "why": "Easy turns can use a small, cheap, fast model, and a dispute needs a larger one. You will tune that split repeatedly as you learn the traffic, and each tweak should not need a code deploy. With the model id in AppConfig, changing it is a config change with its own rollout and rollback. A hardcoded model id turns every routing tweak into a deploy and ties a config decision to a code release.",
       "snippets": [
         {
           "label": "The model id and routing rule read from AppConfig at runtime, not compiled into the handler.",
@@ -290,8 +290,8 @@
     {
       "kind": "call",
       "title": "On-demand for this traffic shape",
-      "decision": "Which capacity mode fits lunchtime spikes and quiet nights — on-demand, priority, flex, or a reserved commitment.",
-      "why": "Traffic spikes at lunch and is almost quiet at night. On-demand fits that shape: you pay per request, scale with the spike, and pay nothing for the quiet. Priority is for when waiting is expensive and you will pay a premium for lower latency; flex is for work that can queue for a discount; a reserved commitment buys dedicated throughput and only pays off under steady high load or an uptime target that forces the commit. A flat reservation for the lunch peak would sit idle all night. Configuration: the lesson is matching capacity mode to the traffic shape. The losing choice is reserving for the peak without an uptime requirement, paying for capacity the quiet hours never use.",
+      "decision": "The model is now a setting, but you still have to pay for its capacity somehow. You choose on-demand capacity, because traffic spikes at lunch and is nearly quiet at night.",
+      "why": "On-demand charges per request, scales with the lunch spike, and costs nothing for the quiet hours. Priority is for when waiting is expensive enough to pay a premium for lower latency. Flex is for work that can queue for a discount. A reserved commitment buys dedicated throughput, and it pays off only under steady high load or an uptime target that forces the commit. Reserving for the lunch peak without an uptime requirement is the losing choice, because that capacity sits idle all night.",
       "snippets": [
         {
           "label": "On-demand capacity for spiky, idle-at-night traffic. Reserved only if an uptime target forces the commit.",
@@ -335,8 +335,8 @@
     {
       "kind": "call",
       "title": "maxTokens on every call",
-      "decision": "Whether each call bounds its output, or an unset cap lets one turn run long.",
-      "why": "maxTokens is a cost and capacity control, not just a formatting one. A dispute turn with no cap can generate until the model decides to stop, and an unbounded response is how one turn becomes a surprising line on the bill — and, under the on-demand capacity above, how one caller's long generation reserves capacity a spike needs. Every call sets maxTokens to the length the turn actually needs. This is runnable: Converse with inferenceConfig maxTokens returns a bounded response. The losing choice is omitting maxTokens, which silently permits the longest answer the model will produce, exactly when traffic is heaviest.",
+      "decision": "On-demand capacity scales with the spike, so the length of each answer now sets how much you use. You set `maxTokens` in `inferenceConfig` on every `Converse` call to the length that turn actually needs.",
+      "why": "`maxTokens` is a cost and capacity control as well as a formatting one. A dispute turn with no cap can generate until the model decides to stop. That is how one turn becomes a surprising line on the bill, and how one caller's long generation reserves capacity that a spike needs. Omitting `maxTokens` silently allows the longest answer the model will produce, and it does so when traffic is heaviest.",
       "snippets": [
         {
           "label": "maxTokens set on the call, bounding the reservation and the bill — not just the output length.",
@@ -403,8 +403,8 @@
     {
       "kind": "call",
       "title": "Exact cache for identical, semantic for FAQ only",
-      "decision": "Which requests use an exact cache, which use a semantic cache, and which must never be cached at all.",
-      "why": "An exact cache (ElastiCache) keyed on the full request is safe for byte-identical repeats. A semantic cache returns a stored answer for a question that is merely similar — and that is the trap: a balance question that is semantically close to another caller's balance question would return their balance. So the semantic cache is scoped to the shared FAQ only, where the answer is public and caller-independent. Account questions never touch the semantic cache. Configuration: the lesson is exact-for-identical, semantic-for-FAQ, never-semantic-for-account. The losing choice is a semantic cache over everything, where a semantic hit on a balance question is the disclosure incident the scenario is built against.",
+      "decision": "The prefix is cached, but the model is still called for every question, and many are repeats. You add two response caches: an exact cache in ElastiCache keyed on the full request, and a semantic cache enabled for FAQ intents only.",
+      "why": "This step guards the disclosure line in \"Breaks when\". An exact cache is safe because a hit means a byte-identical request. A semantic cache returns a stored answer for a question that is merely similar. A balance question close to another caller's balance question would return their balance. So the semantic cache covers the shared FAQ, where the answer is public and the same for every caller, and account and balance questions never touch it. This delivers the \"Done means\" check that a cached FAQ never contains someone's balance. A semantic cache over everything is the losing choice, because a single hit on a balance question is the incident this scenario exists to prevent.",
       "snippets": [
         {
           "label": "Exact cache for identical requests; semantic cache scoped to FAQ intents only; account questions excluded.",
@@ -448,8 +448,8 @@
     {
       "kind": "call",
       "title": "CloudFront only for public answers",
-      "decision": "Whether edge caching is applied to all answers, or only to the public, non-personalized ones.",
-      "why": "CloudFront caches at the edge, which is the same disclosure risk as the semantic cache moved closer to the caller: a cached account answer served from the edge is one caller's balance handed to whoever hits that cache key next. So the edge caches only public, non-personalized answers — the FAQ, static help content — and account responses are marked no-store so they never sit in an edge cache. Configuration: the lesson is edge caching for public answers only. The losing choice is a blanket cache policy that treats an account answer like a static page, which is the balance-disclosure incident at the edge.",
+      "decision": "The same question comes up at the edge. You set CloudFront behaviors so `/faq/*` caches publicly and `/account/*` is marked no-store.",
+      "why": "An edge cache is the semantic cache's risk moved closer to the caller. A cached account answer served from the edge hands one caller's balance to whoever hits that cache key next. Only public, non-personalized answers such as the FAQ and static help content are cached at the edge. Account responses are marked no-store so they never sit there. A blanket cache policy that treats an account answer like a static page recreates the balance-disclosure incident at the edge.",
       "snippets": [
         {
           "label": "Edge caching for public paths; account responses marked no-store so they are never cached at the edge.",
@@ -493,8 +493,8 @@
     {
       "kind": "call",
       "title": "DynamoDB session, old turns summarized",
-      "decision": "Whether the full transcript is replayed every turn, or the session is stored with old turns summarized.",
-      "why": "A support conversation accumulates turns, and replaying the whole transcript on every call grows the input tokens and latency each turn and eventually overflows the context. The session lives in DynamoDB, and old turns are summarized into a running summary rather than kept verbatim — the model gets the summary plus the recent turns, not the entire history. Configuration: the lesson is the summarized session, not a full replay. The losing choice is replaying the complete transcript, which is the lost-in-the-middle and token-growth failure that gets worse the longer the caller stays.",
+      "decision": "Caching handles repeats, but a live conversation keeps growing. You keep the session in DynamoDB, with a TTL, as a running summary of old turns plus the recent turns.",
+      "why": "Replaying the whole transcript on every call grows the input tokens and the latency each turn, and it eventually overflows the context. The model gets the summary plus the recent turns instead of the full history. A full replay gets worse the longer the caller stays, which also brings the lost-in-the-middle problem covered in the next step.",
       "snippets": [
         {
           "label": "A DynamoDB session table holding a running summary plus recent turns, not the full transcript.",
@@ -538,8 +538,8 @@
     {
       "kind": "call",
       "title": "Summarize the middle, keep the ends",
-      "decision": "When a transcript is long, what is kept verbatim and what is summarized.",
-      "why": "Models attend worst to the middle of a long context — lost-in-the-middle. So when a transcript grows, the instruction (the start) and the latest turn (the end) stay verbatim, because they matter most and are attended to best, and the middle turns are what gets summarized. Summarizing the ends to save the middle would be backwards: you would compress the two things the model reads most reliably and keep the part it half-ignores. Configuration: the lesson is summarize-the-middle. The losing choice is a naive oldest-first truncation or summarizing the latest turn, both of which drop or dilute the content the model actually uses.",
+      "decision": "The session now stores a summary, so you need a rule for what that summary covers. You keep the instruction and the latest turns verbatim and summarize only the turns in between.",
+      "why": "Models attend worst to the middle of a long context, which is the lost-in-the-middle effect. The instruction at the start and the latest turn at the end matter most and are read best, so they stay exact. Summarizing the ends to save the middle would be backwards, since it compresses the two parts the model reads most reliably and keeps the part it half-ignores. Naive oldest-first truncation, or summarizing the latest turn, drops or dilutes the content the model actually uses.",
       "snippets": [
         {
           "label": "Keep the instruction and the latest turn verbatim; summarize the middle turns.",
@@ -583,8 +583,8 @@
     {
       "kind": "call",
       "title": "Measure time to first token apart from retrieval",
-      "decision": "Whether latency is one number, or time to first token and retrieval time are measured separately.",
-      "why": "Two different waits hide in 'it feels slow.' Time to first token is how long until the model starts streaming; retrieval time is how long the search took before the model was even called. They have different fixes — a faster model helps the first, a better index helps the second — so measuring them as one number sends you optimizing the wrong thing. If you only track total latency, you will 'speed up the model' when the wait was actually the search. This is a diagnosis step: the sandbox cannot produce real timings, so the lesson is the separate measurement. The losing move is a single latency metric that cannot tell you which wait to fix.",
+      "decision": "The build is mostly in place, and the next complaint will be that it feels slow. You record two timers: retrieval time, and time to first token.",
+      "why": "\"It feels slow\" hides two different waits. Retrieval time is how long the search took before the model was called. Time to first token is how long until the model starts streaming. A faster model helps the second and a better index helps the first. With one latency number you will \"speed up the model\" when the wait was the search. The sandbox cannot produce real timings, so this step is about the measurement and has nothing to run.",
       "snippets": [
         {
           "label": "Two timers, two waits: retrieval time and time to first token, recorded separately.",
@@ -628,8 +628,8 @@
     {
       "kind": "call",
       "title": "Adaptive retry, and AccessDenied is not retried",
-      "decision": "How a spike's throttles are handled, and which errors are never retried.",
-      "why": "A spike that meets ThrottlingException and retries immediately turns into a retry storm — every throttled call retries at once, multiplying the load that caused the throttle. Adaptive retry with jitter backs off and spreads the retries, so the spike degrades instead of amplifying. And not every error is retryable: AccessDeniedException is a permission decision, and retrying a denied call does not turn a deny into an allow — it just wastes calls and hides the real problem. This is runnable: the client is built with adaptive retry and the call is wrapped so a denial is surfaced, not retried. The losing choice is a blanket retry-everything with no backoff, which both storms on throttles and pointlessly retries denials.",
+      "decision": "Lunchtime will throttle some calls. You build the `bedrock-runtime` client with adaptive retry and wrap the call so an `AccessDeniedException` is surfaced and not retried.",
+      "why": "This delivers the \"Done means\" check that a spike degrades instead of retrying itself into a throttle. When every throttled call retries at once, it multiplies the load that caused the throttle. Adaptive retry with jitter backs off and spreads the retries, so the spike degrades instead of amplifying. Not every error is retryable either. `AccessDeniedException` is a permission decision, and retrying a denied call wastes calls and hides the real problem. Retrying everything with no backoff both storms on throttles and pointlessly retries denials.",
       "snippets": [
         {
           "label": "Adaptive retry mode with jitter for throttles; the botocore config that spreads retries instead of storming.",
@@ -696,8 +696,8 @@
     {
       "kind": "call",
       "title": "Cut the context in order, model last",
-      "decision": "When the context window overflows, what is cut first and what is cut last.",
-      "why": "A context overflow has a right order to cut, and a bigger model is the last resort, not the first. Cut tool output first (often verbose and partly redundant), then history (already summarized), then retrieved chunks (keep the top few), then few-shot examples (nice-to-have), and only then reach for a larger-context model. Reaching for the bigger model first spends money and latency to avoid a triage you should do anyway. Done means a context overflow cuts tool output before it cuts the question — the caller's actual question is never what gets dropped. Configuration: the lesson is the cut order. The losing choice is dropping the question or jumping straight to a larger model.",
+      "decision": "Even with summaries, a turn can still overflow the context window. You define the order in which things are cut: tool output, history, retrieved chunks, few-shot examples, and a larger-context model last.",
+      "why": "This delivers the last check in \"Done means\": a context overflow cuts tool output before it cuts the question. Tool output is often verbose and partly redundant, so it goes first. History is already summarized, so it goes next. Then you keep only the top few chunks, and few-shot examples are the nice-to-have that follows. Reaching for a bigger model first spends money and latency to avoid a triage you should do anyway. Dropping the caller's question is the other losing choice, since the question is the one thing that must survive.",
       "snippets": [
         {
           "label": "The cut order when the window overflows: tool output, history, chunks, few-shot, then a larger model last.",

@@ -227,6 +227,35 @@ pub fn landing(catalog: &[Scenario]) -> Markup {
     )
 }
 
+/// Step prose, with `backtick` spans rendered as inline code.
+///
+/// Authors name APIs and clients in backticks (`bedrock-agent-runtime`), and
+/// a literal backtick on the page reads as a typo. Only paired backticks
+/// become code; an unpaired one is kept as text. Every segment goes through
+/// maud's escaping, so this adds markup without adding an injection path.
+fn prose(text: &str) -> Markup {
+    let parts: Vec<&str> = text.split('`').collect();
+    // An even number of parts means an odd number of backticks: the last one
+    // is unpaired, so its segment is rejoined as text.
+    let paired = if parts.len().is_multiple_of(2) {
+        parts.len() - 1
+    } else {
+        parts.len()
+    };
+    html! {
+        @for (i, part) in parts[..paired].iter().enumerate() {
+            @if i % 2 == 1 {
+                code { (part) }
+            } @else {
+                (part)
+            }
+        }
+        @if paired < parts.len() {
+            "`" (parts[paired])
+        }
+    }
+}
+
 /// The job. Stays on screen for the whole project.
 fn brief(scenario: &Scenario) -> Markup {
     let brief = &scenario.brief;
@@ -285,7 +314,6 @@ pub fn lesson(cursor: &Cursor<'_>, layout: Option<&Layout<'_>>) -> Markup {
             }
 
             (brief(scenario))
-            (step_index(cursor))
 
             @match step {
                 Step::Overview { .. } => {
@@ -307,12 +335,12 @@ pub fn lesson(cursor: &Cursor<'_>, layout: Option<&Layout<'_>>) -> Markup {
                         (maud::PreEscaped(workbench_json(call)))
                     }
                     section class="lab-pane" {
-                        h2 { "The decision" }
-                        p { (call.decision) }
+                        h2 { "This step" }
+                        p { (prose(&call.decision)) }
                     }
                     section class="lab-pane" {
-                        h2 { "Why" }
-                        p { (call.why) }
+                        h2 { "Why it matters" }
+                        p { (prose(&call.why)) }
                     }
                     // The pieces to assemble in the editor, each labelled.
                     // Reading them is the prompt; writing them is the practice,
@@ -378,20 +406,6 @@ pub fn lesson(cursor: &Cursor<'_>, layout: Option<&Layout<'_>>) -> Markup {
                     "Next"
                 }
                 a href="/gen-ai" { "All projects" }
-            }
-        }
-    }
-}
-
-fn step_index(cursor: &Cursor<'_>) -> Markup {
-    html! {
-        ol class="lab-index" {
-            @for (index, step) in cursor.scenario().steps.iter().enumerate() {
-                @if index == cursor.index() {
-                    li aria-current="step" { (index + 1) ". " (step.title()) }
-                } @else {
-                    li { (index + 1) ". " (step.title()) }
-                }
             }
         }
     }
@@ -584,6 +598,21 @@ mod tests {
     }
 
     #[test]
+    fn prose_renders_paired_backticks_as_code_and_escapes() {
+        let html = prose("Call `retrieve` on <b>`bedrock-agent-runtime`</b>.").into_string();
+        assert_eq!(
+            html,
+            "Call <code>retrieve</code> on &lt;b&gt;<code>bedrock-agent-runtime</code>&lt;/b&gt;."
+        );
+    }
+
+    #[test]
+    fn prose_keeps_an_unpaired_backtick_as_text() {
+        assert_eq!(prose("a `b` c `d").into_string(), "a <code>b</code> c `d");
+        assert_eq!(prose("no ticks").into_string(), "no ticks");
+    }
+
+    #[test]
     fn landing_lists_every_project_as_a_link() {
         let catalog = catalog();
         let html = landing(&catalog).into_string();
@@ -630,8 +659,8 @@ mod tests {
         let html = step_page(&cursor).into_string();
 
         assert!(cursor.step().has_console());
-        assert!(html.contains("The decision"));
-        assert!(html.contains("Why"));
+        assert!(html.contains("This step"));
+        assert!(html.contains("Why it matters"));
         assert!(html.contains("Infrastructure"));
 
         // The snippets to assemble are shown in the walkthrough, with the
