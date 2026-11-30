@@ -211,24 +211,8 @@ pre {
   padding-inline-start: var(--lab-space-3);
 }
 
-.lab-index {
-  list-style: none;
-  margin-block: 0 var(--lab-space-5);
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--lab-space-2);
-}
 
-.lab-index li {
-  font-family: var(--lab-mono);
-  font-size: 0.75rem;
-  color: var(--lab-text-muted);
-}
 
-.lab-index li[aria-current="step"] {
-  color: var(--lab-prompt);
-}
 
 .lab-pane {
   margin-block-end: var(--lab-space-5);

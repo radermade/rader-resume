@@ -285,7 +285,6 @@ pub fn lesson(cursor: &Cursor<'_>, layout: Option<&Layout<'_>>) -> Markup {
             }
 
             (brief(scenario))
-            (step_index(cursor))
 
             @match step {
                 Step::Overview { .. } => {
@@ -378,20 +377,6 @@ pub fn lesson(cursor: &Cursor<'_>, layout: Option<&Layout<'_>>) -> Markup {
                     "Next"
                 }
                 a href="/gen-ai" { "All projects" }
-            }
-        }
-    }
-}
-
-fn step_index(cursor: &Cursor<'_>) -> Markup {
-    html! {
-        ol class="lab-index" {
-            @for (index, step) in cursor.scenario().steps.iter().enumerate() {
-                @if index == cursor.index() {
-                    li aria-current="step" { (index + 1) ". " (step.title()) }
-                } @else {
-                    li { (index + 1) ". " (step.title()) }
-                }
             }
         }
     }
