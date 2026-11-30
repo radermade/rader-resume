@@ -32,8 +32,8 @@
     {
       "kind": "call",
       "title": "A supervisor whose specialists stay narrow",
-      "decision": "Whether one agent holds every tool, or a supervisor routes to specialists that each hold only their own.",
-      "why": "The whole permission the hospital granted rests on separation: a billing turn must not reach the chart. One agent with every tool cannot enforce that — the model holds billing and clinical tools at once, and a misread turn calls the wrong one. A supervisor (Agent Squad, or a routing agent) classifies the turn and hands it to a specialist that holds only its own tools: the billing specialist has no clinical tool in its toolset at all. Separation is structural, not a prompt instruction. Configuration: the lesson is the narrow-specialist supervisor. The losing choice is the mega-agent with every tool, which is one misclassification away from a billing question reaching the chart.",
+      "decision": "Hospital staff use one desk for both billing and clinical protocol questions, and each question has to reach the right specialist. You build a supervisor that classifies each turn and hands it to a specialist. Each specialist holds only its own tools.",
+      "why": "The hospital allowed a single desk only because billing and clinical stay separate. A billing turn reaching clinical tools is the failure in the brief, and one crossing withdraws the permission for all of it. A single agent that holds every tool cannot prevent that, because a misread turn can call the wrong tool. With narrow specialists, the billing specialist has no clinical tool in its toolset at all. The separation is built into the structure and does not depend on a prompt instruction.",
       "snippets": [
         {
           "label": "A supervisor that routes to narrow specialists. Each specialist's toolset is only its own domain.",
@@ -77,8 +77,8 @@
     {
       "kind": "call",
       "title": "Strands on AgentCore with a real session id",
-      "decision": "Whether the team's existing Python loop is rewritten, or kept as a Strands agent on AgentCore Runtime with a persistent session.",
-      "why": "One specialist is a Python loop the team wrote and wants to keep. Strands runs that loop as an agent on AgentCore Runtime without a rewrite, and the session id carries the protocol state across turns. A fresh session id every turn forgets which protocol the clinician was in, so the specialist re-asks what it was just told. The session id must be stable per conversation. This is runnable: invoking the runtime with a persistent session id continues the loop's state. The losing move is a session id per turn, which makes a stateful loop behave statelessly and loses the thread.",
+      "decision": "The supervisor can now route, so you turn to the specialists, starting with the Python loop the team wrote and wants to keep. You run it with Strands as an agent on AgentCore Runtime, and you invoke it with a session id that stays the same for the whole conversation.",
+      "why": "Running the loop on Strands means no rewrite, and the session id is what carries the protocol state from turn to turn. A fresh id on every turn makes the loop forget which protocol the clinician was in, so it asks again for what it was just told. That would fail the brief's check that the Python loop keeps its session. Invoking the runtime with a stable id continues the loop's state.",
       "snippets": [
         {
           "label": "The AgentCore runtime client, invoking the Strands specialist with a stable session id.",
@@ -133,8 +133,8 @@
     {
       "kind": "call",
       "title": "The eligibility lookup on Lambda",
-      "decision": "Whether the short eligibility lookup runs on Lambda or a long-lived container.",
-      "why": "The eligibility lookup is a short, stateless call: take a member id, return whether a service is covered. That is exactly what Lambda is for — it spins up, answers, and costs nothing between calls. A container would be paying for an always-on service to answer a request that lasts milliseconds. The tool is exposed to the specialist as an MCP tool backed by the Lambda. This is runnable: invoking the lookup returns an eligibility result. The losing choice is putting a short, stateless call on a container because 'it is a tool,' which is cost for idle capacity the call does not need.",
+      "decision": "The specialists need tools, and the first is the eligibility lookup. It takes a member id and returns whether a service is covered. You run it on Lambda and expose it to the specialist as an MCP tool backed by that function.",
+      "why": "The lookup is short and stateless, and it lasts milliseconds. Lambda starts it, answers, and costs nothing between calls. A long-lived container would charge for always-on capacity that this call never uses. Compute should match the shape of the call, and calling something a tool does not make it need a container.",
       "snippets": [
         {
           "label": "The eligibility lookup as a Lambda-backed MCP tool. Short and stateless — Lambda's shape exactly.",
@@ -188,8 +188,8 @@
     {
       "kind": "call",
       "title": "The pooled tool on ECS",
-      "decision": "Whether the tool that holds a database connection pool runs on Lambda or a long-lived ECS service.",
-      "why": "One tool holds a database connection pool. A pool does not survive a Lambda freeze: between invocations the execution environment is frozen or torn down, so the pool's sockets die, and opening a fresh pool on every cold start is the outage — the database runs out of connections under load. That tool belongs on a long-lived ECS service where the pool stays warm between requests. The compute follows the tool's lifecycle: stateful, connection-holding work needs a process that stays up. Configuration: the lesson is the pooled tool on ECS. The losing choice is the pooled tool on Lambda, which looks fine in a demo and collapses the database under real traffic.",
+      "decision": "Another tool holds a database connection pool, so the same placement question has a different answer. You run this tool on a long-lived ECS service and keep it off Lambda.",
+      "why": "A pool does not survive a Lambda freeze. Between invocations the execution environment is frozen or torn down, and the pool's sockets die. A fresh pool on each cold start opens new connections every time, and under load the database runs out of them. That looks fine in a demo and fails with real traffic, which breaks the brief's check that the pooled tool stays up between calls. A process that stays running keeps the pool warm, so stateful work that holds connections belongs there.",
       "snippets": [
         {
           "label": "The pooled tool on a long-lived ECS service, so the connection pool stays warm between requests.",
@@ -233,8 +233,8 @@
     {
       "kind": "call",
       "title": "A Harness only for a config-only specialist",
-      "decision": "When to add a specialist as an AgentCore Harness versus keeping it as the code the team already wrote.",
-      "why": "A Harness is the managed agent loop for a specialist that is configuration rather than code — declare the model, the tools, the instruction, and AgentCore runs the loop. It is the right choice when a specialist can be expressed as config and there is no existing loop to preserve. It is the wrong choice for the team's Python loop, which already exists and is kept on Strands. Choosing a Harness for the Python loop would mean re-expressing working code as configuration, losing the exact behavior the team trusts. Configuration: the lesson is the Harness for the config-only specialist, Strands for the hand-written loop. The losing choice is forcing the existing loop into a Harness.",
+      "decision": "Both tools are placed, and now you decide how any further specialist is built. You use an AgentCore Harness only for a specialist that is pure configuration: you declare the model, the tools, and the instruction, and AgentCore runs the loop.",
+      "why": "A Harness fits a specialist that has no existing code to preserve. The team's Python loop is the opposite case, and it already runs on Strands. Forcing that loop into a Harness would mean rewriting working code as configuration, and it could lose the exact behavior the team trusts. The rule is a Harness for a config-only specialist and Strands for the loop the team wrote.",
       "snippets": [
         {
           "label": "A Harness for a specialist that is pure configuration — model, tools, instruction, managed loop.",
@@ -278,8 +278,8 @@
     {
       "kind": "call",
       "title": "A migrated classic agent is re-tested",
-      "decision": "Whether a classic agent moved into this router is assumed behavior-identical, or re-tested against the dialogs you already trust.",
-      "why": "The old classic agent, if you move one of the specialists onto a new runtime, will not behave identically. Model defaults, tool invocation, and prompt handling differ enough that the migration is a behavior change, not a lift-and-shift. The dialogs you already trust are the test: replay them against the migrated specialist and compare, rather than hoping it matches. Configuration: the lesson is treating migration as re-testing against a trusted dialog set. The losing choice is assuming behavior-identity and shipping — the migrated agent passes a smoke test and then answers a real protocol question differently than the version clinicians relied on.",
+      "decision": "The brief mentions an old classic agent that may be migrated, and you might move one specialist onto the new runtime. If you do, you replay the dialogs clinicians already trust against the migrated specialist and compare the answers.",
+      "why": "Model defaults, tool invocation, and prompt handling differ between runtimes, so a migration changes behavior. Assuming the migrated agent behaves identically is how it passes a smoke test and then answers a real protocol question differently from the version clinicians relied on. A wrong clinical answer would put the whole desk at risk. The trusted dialogs are your regression test.",
       "snippets": [
         {
           "label": "The migration test: replay the trusted dialogs against the migrated specialist and compare.",
@@ -323,8 +323,8 @@
     {
       "kind": "call",
       "title": "No reflection agent when one specialist suffices",
-      "decision": "Whether to add a second agent to check the specialist's answer, or stop when one specialist already meets the bar.",
-      "why": "A reflection agent — a second model call that critiques the first — is sometimes worth it, when answers are unreliable and the critique measurably improves them. Here one specialist already answers the question well. Adding a reflection pass is another model call (cost, latency) and another place to be wrong: the critic can reject a good answer or launder a bad one. You do not add it to a pipeline that already meets the bar. Configuration: the lesson is declining the extra agent when it earns nothing. The losing choice is a reflection agent added because it sounds rigorous, which doubles the cost to check an answer that was already correct.",
+      "decision": "The routing, the specialists, and their tools are in place, and you could add a second agent that checks each answer. You decide not to, because one specialist already answers well enough.",
+      "why": "A reflection agent is worth adding when answers are unreliable and the critique measurably improves them. Here it would add a model call, which costs money and time, and it would add a new failure mode, because the critic can reject a good answer or pass a bad one. This is the brief's check that a second agent is not introduced to check an answer that was already good. If you later see unreliable answers, add reflection then, with a measurement behind it.",
       "snippets": [
         {
           "label": "The decision recorded: one specialist meets the bar, so no reflection agent is added.",

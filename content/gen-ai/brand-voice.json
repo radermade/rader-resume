@@ -31,8 +31,8 @@
     {
       "kind": "call",
       "title": "Fine-tune on the labeled pairs",
-      "decision": "Whether to keep prompting for the voice or fine-tune on the copy desk's labeled pairs.",
-      "why": "Prompting holds the brand voice for a week and then drifts — a long style prompt is instruction the model follows loosely and forgets under pressure. The copy desk has a few thousand approved before-and-after pairs, which is a training set for the behavior 'sound like us.' Fine-tuning on those pairs bakes the voice into the weights, where it is stable rather than re-asserted every prompt. Fine-tuning is the right tool when the behavior itself is what you need to change. Configuration: the lesson is fine-tune-for-behavior on the labeled pairs. The losing choice is more prompt engineering, which has already failed to hold the voice and will keep drifting.",
+      "decision": "The retailer's copy has to sound like the brand every time, and a style prompt has held it for only a week before it drifts. The copy desk already has a few thousand approved before-and-after pairs. You'll set up a fine-tuning job that trains on those pairs, so the voice comes from the weights.",
+      "why": "The brief says prompting holds the voice for a week and then drifts. A long style prompt is an instruction the model follows loosely and forgets under pressure, and you would have to re-assert it on every call. Fine-tuning on the approved pairs puts the voice into the weights, where it stays stable. Fine-tuning is the right tool when the behavior itself needs to change, and \"sound like us\" is a behavior. More prompt engineering has already failed to hold the voice, so it is the losing choice here.",
       "snippets": [
         {
           "label": "A fine-tuning job on the labeled before-and-after pairs. The voice goes into the weights.",
@@ -76,8 +76,8 @@
     {
       "kind": "call",
       "title": "Continued pre-training only for vocabulary",
-      "decision": "Whether continued pre-training is needed, or fine-tuning on the pairs is the right customization.",
-      "why": "Continued pre-training teaches a base model vocabulary and domain it has never seen — a corpus of unlabeled text in a specialized field. It does not teach 'sound like us': voice is a behavior learned from labeled examples, not a vocabulary gap. The brand's words are ordinary English arranged in a house style, so there is no missing vocabulary to pre-train. Reaching for continued pre-training here is using the heaviest, most data-hungry customization for a job fine-tuning does directly. Configuration: the lesson is continued-pre-training-for-vocabulary, not for voice. The losing choice is continued pre-training on the pairs, which is both the wrong mechanism and far more data and cost than the behavior change needs.",
+      "decision": "With fine-tuning chosen, someone will ask whether the model first needs more training on the brand's own text. You'll check that against what the model is missing and record that the job stays a fine-tune on the pairs.",
+      "why": "Continued pre-training teaches a base model vocabulary and domain it has never seen, from a corpus of unlabeled text in a specialized field. The brand's words are ordinary English arranged in a house style, so there is no vocabulary to add. Voice is a behavior learned from labeled examples, not a vocabulary gap. Continued pre-training on the pairs is the wrong mechanism, and it is the heaviest, most data-hungry customization, with far more data and cost than this job needs.",
       "snippets": [
         {
           "label": "The decision recorded: fine-tuning for the voice, not continued pre-training. CPT is for missing vocabulary.",
@@ -121,8 +121,8 @@
     {
       "kind": "call",
       "title": "LoRA when the change is a known, small size",
-      "decision": "Whether the voice change needs a full fine-tune or a parameter-efficient LoRA adaptation.",
-      "why": "A full fine-tune updates all the weights — powerful, expensive, and justified when the behavior change is large and pervasive. The copy desk's change is a bounded style shift of known size: branded phrasing over a base model that already writes fluent English. LoRA (low-rank adaptation) learns a small set of adapter weights for exactly that kind of targeted change, at a fraction of the compute and with an artifact you can swap. You price the change by its size, and this one is LoRA-shaped. Configuration: the lesson is LoRA for a small, known behavior shift. The losing choice is a full fine-tune for a style adjustment, paying full-training cost for a change a lightweight adapter captures.",
+      "decision": "You know you are fine-tuning, so the next question is how much of the model has to change. You'll size the change and set the job up as a LoRA adaptation instead of a full fine-tune.",
+      "why": "A full fine-tune updates all the weights. That is powerful and expensive, and it is justified when the behavior change is large and pervasive. The copy desk's change is a bounded style shift over a base model that already writes fluent English. LoRA (low-rank adaptation) learns a small set of adapter weights for that kind of targeted change, at a fraction of the compute, and the adapter is an artifact you can swap. Paying for a full fine-tune here buys nothing a lightweight adapter does not already capture.",
       "snippets": [
         {
           "label": "LoRA adaptation for the bounded voice shift — a small adapter over the base model, not a full retrain.",
@@ -166,8 +166,8 @@
     {
       "kind": "call",
       "title": "JumpStart as the starting checkpoint",
-      "decision": "Whether training starts from a pretrained checkpoint or an empty initialization.",
-      "why": "You are not training a language model from scratch — that is months of compute and a corpus you do not have. You are adapting a model that already writes fluent English to a house style. SageMaker JumpStart provides the pretrained checkpoint to start from: a base foundation model you fine-tune or LoRA-adapt. Starting from JumpStart means the training job begins with a competent model and teaches it the delta, the voice. Configuration: the lesson is JumpStart as the starting checkpoint. The losing choice is imagining this as training from an empty initialization, which misunderstands the job — the capability is already in the base model, and you are only adding the voice.",
+      "decision": "The job needs a model to adapt. You'll start from a pretrained checkpoint in SageMaker JumpStart, so training teaches only the voice.",
+      "why": "Training a language model from an empty initialization takes months of compute and a corpus you do not have. The capability to write fluent English is already in the base model. SageMaker JumpStart provides that pretrained checkpoint for you to fine-tune or LoRA-adapt, so the job begins with a competent model and adds the house style on top.",
       "snippets": [
         {
           "label": "A JumpStart base model as the starting checkpoint for the fine-tune. Not an empty initialization.",
@@ -211,8 +211,8 @@
     {
       "kind": "call",
       "title": "Ground Truth for the labeled set",
-      "decision": "Whether the training set is the copy desk's labeled pairs, or a folder of documents treated as if it were training data.",
-      "why": "A fine-tune needs labeled examples — input and the desired branded output — and that is what the copy desk's approved before-and-after pairs are. SageMaker Ground Truth is the labeling workflow that produces and manages that labeled set: human labelers (here, the copy desk) producing the pairs that are the actual asset. A folder of PDFs or past copy is not a training set — unlabeled text has no target for the model to learn toward. This is the inverse of the clinical scenario, where Ground Truth was the wrong tool because that was not a training project; here it is exactly right because this is. Configuration: the lesson is Ground Truth producing the labeled pairs. The losing choice is pointing training at unlabeled documents, which has no supervision signal.",
+      "decision": "The training job reads the copy desk's before-and-after pairs, so those pairs need a managed home. You'll use a SageMaker Ground Truth labeling workflow, with the copy desk as the human workteam, to produce and manage the labeled set.",
+      "why": "A fine-tune needs labeled examples: an input and the branded output you want for it. The approved pairs are that, and they are the real asset of this project. A folder of PDFs or past copy is not a training set, because unlabeled text gives the model no target to learn toward. Pointing the training job at unlabeled documents leaves it with no supervision signal. Ground Truth is the workflow that produces and manages the labeled pairs.",
       "snippets": [
         {
           "label": "A Ground Truth labeling workflow producing the before-and-after pairs. The labeled pairs are the asset.",
@@ -256,8 +256,8 @@
     {
       "kind": "call",
       "title": "Register, approve, canary, roll back by alias",
-      "decision": "Whether the trained weights are a release with a registry and a rollback, or a file someone copies.",
-      "why": "The weights are yours now, which means they need the discipline of a release: registered, approved, canaried, and rollback-able. SageMaker Model Registry versions the model and carries an approval status; a canary routes a slice of traffic to the new version before full rollout; and production points at an alias so rolling back is moving the alias to the previous version, not retraining. A weight file on a laptop is not a release — no version, no approval, no way back. Configuration: the lesson is the registry-approve-canary-alias lifecycle. The losing choice is deploying the trained artifact directly, which leaves no rollback when the new voice version is worse — and the Breaks when says a bad trained version is the one you cannot quickly undo.",
+      "decision": "Training will produce weights that are yours to run, and the next one will not be the last. You'll register the trained model in the SageMaker Model Registry with an approval status, canary it on a slice of traffic, and have production point at an alias.",
+      "why": "This delivers the second check in the brief: a bad version rolls back by alias. A bad trained version is the mistake another training run cannot quickly undo, so you need a way back that does not involve training. The registry versions the model and carries its approval status, and the canary tests the new version on a slice of traffic first. Because production points at an alias, rollback means moving the alias to the previous version. A weight file that someone copies has no version, no approval, and no way back when the new voice is worse.",
       "snippets": [
         {
           "label": "The trained model registered and versioned, with an approval status and an alias production points at.",
@@ -301,8 +301,8 @@
     {
       "kind": "call",
       "title": "Custom models run on provisioned throughput",
-      "decision": "Whether a custom (fine-tuned) model hosted in Bedrock is invoked on-demand or on provisioned throughput.",
-      "why": "On-demand invocation is for the base foundation models Bedrock hosts for everyone. A custom model — your fine-tuned weights imported into Bedrock — does not run on on-demand; it requires provisioned throughput, dedicated capacity you buy for your custom weights. This is a hard constraint, not a cost preference: the custom model is not in the shared on-demand pool. You provision a model unit for it. Configuration: the lesson is custom-model-means-provisioned-throughput. The losing choice is assuming the fine-tuned model is invokable on-demand like the base, which fails because custom weights are not served from the shared capacity.",
+      "decision": "The approved model has to answer requests. If you host it in Bedrock, you'll create provisioned throughput for the custom model, because it will not run on-demand.",
+      "why": "On-demand invocation serves the base foundation models Bedrock hosts for everyone. Your fine-tuned weights are not in that shared pool, so Bedrock requires dedicated capacity that you buy as a model unit. This is a hard constraint of custom models, not a cost preference. If you assume the custom model is invokable on-demand like the base, the invocation fails. It also means the custom weights carry an always-on capacity cost, which belongs in the design from the start.",
       "snippets": [
         {
           "label": "Provisioned throughput for the custom model. Custom weights are not served on-demand.",
@@ -346,8 +346,8 @@
     {
       "kind": "call",
       "title": "A SageMaker endpoint when Bedrock does not host",
-      "decision": "Whether to host the weights in Bedrock or on a SageMaker endpoint, and what signals the scale.",
-      "why": "If Bedrock does not host your model — an architecture or base it does not support as a custom import — you host it on a SageMaker endpoint: your own inference instance serving the weights. The scale signal for sizing it is GPU memory and in-flight tokens, not request count alone: a few requests each generating long outputs can saturate GPU memory, while many tiny requests may not. Sizing by request count misses the token-level load that actually fills the GPU. Configuration: the lesson is the SageMaker endpoint as the fallback host, sized by GPU/token load. The losing choice is assuming request-per-second is the capacity metric, which under-provisions for long-generation traffic and over-provisions for short.",
+      "decision": "Bedrock may not support your model's architecture or base as a custom import. In that case you'll host the weights on a SageMaker endpoint and size it by GPU memory and in-flight tokens.",
+      "why": "A SageMaker endpoint is your own inference instance serving the weights, so it is the fallback when Bedrock does not host them. Sizing it by request count misses the load that matters. A few requests that each generate long outputs can saturate GPU memory, while many tiny requests may not. Request-per-second sizing therefore under-provisions long-generation traffic and over-provisions short traffic.",
       "snippets": [
         {
           "label": "A SageMaker endpoint hosting the weights Bedrock does not, sized by GPU memory and in-flight tokens.",
@@ -391,8 +391,8 @@
     {
       "kind": "call",
       "title": "Neo compiles a classic model, not a Bedrock call",
-      "decision": "Whether SageMaker Neo applies here, given it compiles classic models and does not touch a Bedrock invocation.",
-      "why": "SageMaker Neo compiles a trained classic ML model for a specific target — optimizing a model you deploy to an endpoint or an edge device for faster inference on that hardware. It operates on the model artifact. It has nothing to do with a Bedrock Converse call, which is a managed API invocation you do not compile. Reaching for Neo to 'speed up the Bedrock call' is a category error: there is no artifact of yours to compile in a managed API path. Configuration: the lesson is Neo's scope — classic model compilation, not Bedrock latency. The losing choice is adding Neo to the design to optimize a Bedrock invocation it cannot touch.",
+      "decision": "Once the model is hosted, someone will suggest speeding it up with SageMaker Neo. You'll check what Neo operates on and record that it does not apply to a Bedrock call.",
+      "why": "Neo compiles a trained classic ML model for a specific target, such as an endpoint instance or an edge device, so it works on a model artifact. A Bedrock Converse call is a managed API invocation, and there is no artifact of yours to compile. Adding Neo to the design to speed up a Bedrock call adds a component that cannot touch the thing it is meant to optimize.",
       "snippets": [
         {
           "label": "The scope note: Neo compiles a classic model artifact; it does not apply to a Bedrock invocation.",
@@ -436,8 +436,8 @@
     {
       "kind": "call",
       "title": "Model Monitor watches a classic endpoint",
-      "decision": "Whether SageMaker Model Monitor applies, given it watches a classic endpoint and not a Bedrock Converse call.",
-      "why": "SageMaker Model Monitor watches a deployed classic endpoint for data drift, model quality drift, and bias drift — it compares live inference data against a baseline and alarms when the distribution moves. It is bolted onto a SageMaker endpoint, with the endpoint's data capture feeding it. It is not a dashboard you attach to a Bedrock Converse call: a managed API invocation has no endpoint of yours to capture from. If the brand-voice model is on a SageMaker endpoint (the earlier fallback), Model Monitor fits; if it is a Bedrock custom model, drift is watched differently. Configuration: the lesson is Model Monitor's scope — a classic endpoint, not a Bedrock call. The losing choice is expecting Model Monitor to watch a Converse invocation it has no hook into.",
+      "decision": "With the model serving traffic, the next question is how you watch it for drift. You'll check what SageMaker Model Monitor attaches to and record where it fits in this design.",
+      "why": "Model Monitor watches a deployed classic endpoint for data drift, model quality drift, and bias drift. It compares live inference data against a baseline, using the endpoint's data capture, and alarms when the distribution moves. It fits only if the voice model runs on the SageMaker endpoint from the earlier fallback. A Bedrock Converse call has no endpoint of yours to capture from, and a Bedrock custom model watches drift differently. Expecting Model Monitor to observe a Converse invocation leaves you with no monitoring at all.",
       "snippets": [
         {
           "label": "Model Monitor on the SageMaker endpoint's captured data; not attachable to a Bedrock call.",
@@ -481,8 +481,8 @@
     {
       "kind": "call",
       "title": "An EC2 GPU box only when the OS is the requirement",
-      "decision": "Whether a raw EC2 GPU instance is justified, or a managed training/hosting service covers the need.",
-      "why": "A raw EC2 GPU instance means you own the OS, the drivers, the CUDA stack, and the patching. That is justified only when the OS itself is a requirement — a specific kernel, a custom driver, a framework build the managed services do not offer. 'We want a GPU' is not that requirement: SageMaker training jobs, endpoints, and Bedrock all provide GPU compute without handing you an OS to run. Reaching for EC2 because the workload needs a GPU takes on undifferentiated operational burden the managed services absorb. Configuration: the lesson is EC2-GPU only for an OS-level requirement. The losing choice is a self-managed GPU box for a training or hosting job a managed service does, paying in ops for capacity you could rent managed.",
+      "decision": "Training and hosting both need GPUs, so someone may propose running them on a raw EC2 GPU instance. You'll decide whether the job has a requirement that only a self-managed instance meets.",
+      "why": "A raw EC2 GPU instance means you own the OS, the drivers, the CUDA stack, and the patching. That is justified only when the OS itself is a requirement, such as a specific kernel, a custom driver, or a framework build the managed services do not offer. \"We want a GPU\" is not that requirement, because SageMaker training jobs, endpoints, and Bedrock all provide GPU compute without handing you an OS to run. A self-managed GPU box for a job a managed service does pays in operations for capacity you could rent managed.",
       "snippets": [
         {
           "label": "The decision recorded: managed GPU compute unless the OS itself is the requirement.",
@@ -526,8 +526,8 @@
     {
       "kind": "call",
       "title": "The price stays in the knowledge base",
-      "decision": "Whether this week's price comes from retrieval or from another training run.",
-      "why": "This is the whole point of the voice-vs-facts split, and the Breaks when made concrete. The voice is trained; the facts are retrieved. This week's price and whether the item is in stock change constantly and come from the knowledge base at generation time — never from the weights. Training a price into the model means it quotes last Tuesday's price with confidence, in the brand's voice, which is the one mistake another training run cannot quickly undo. A price change is a knowledge base update, not a reason to retrain. This is runnable: retrieving the current price returns this week's number, fresh, with no training involved. The losing choice is baking facts into the fine-tune, which marries a stale number to the trained voice.",
+      "decision": "The voice is now trained, but each piece of copy also quotes a price and a stock level, and those change constantly. You'll retrieve this week's price from the knowledge base at generation time instead of training it into the model. Run it to see the current number come back with no training involved.",
+      "why": "This is the failure in the brief and the last check in its definition of done: a price change never requires a training job. If a price is trained in, the model quotes last Tuesday's price with confidence, in the brand's voice. That is the one mistake another training run cannot quickly undo, and it is slow to fix when the price moved an hour ago. With retrieval, a price change is a knowledge base update. The weights hold the voice and the knowledge base holds the facts.",
       "snippets": [
         {
           "label": "The current price and stock come from the knowledge base at generation time — retrieved, not trained.",

@@ -32,8 +32,8 @@
     {
       "kind": "call",
       "title": "A graph store, not a vector store",
-      "decision": "Whether retrieval is a similarity search over filing text, or a walk over the relationships the unit already records.",
-      "why": "The question is 'which filings did this person sign, and which cite the statute in the referral.' A vector store answers 'which filings sound like the referral' — it returns other filings that resemble the text and misses the person who signed a filing that reads nothing like the question. Neptune Analytics walks the edges the unit already keeps: party signs filing, filing cites statute. The edge is the retrieval; similarity cannot answer who signed what. A vector store is the losing choice because the relationship, not the resemblance, is the question — and asserting a relationship the store cannot defend is the Breaks when. Configuration: the lesson is the graph as the retrieval surface.",
+      "decision": "An investigator asks which filings a person signed, and which of those cite the statute named in the referral. The unit already records parties, filings, and citations as edges. You'll use Neptune Analytics as the retrieval store, so the answer comes from walking those edges.",
+      "why": "A vector store answers \"which filings sound like the referral\". It returns filings that resemble the text, and it misses the person who signed a filing that reads nothing like the question. The question is about a relationship (party signs filing, filing cites statute), and similarity cannot answer who signed what. A report that asserts a relationship the store cannot defend is the failure in \"Breaks when\", and an investigator caught claiming an edge that is not there loses the matter.",
       "snippets": [
         {
           "label": "A Neptune Analytics graph as the retrieval store. Edges are the data: party, filing, citation.",
@@ -77,8 +77,8 @@
     {
       "kind": "call",
       "title": "Walk the edges, quote the text",
-      "decision": "How the graph walk and the filing text come together, so the answer has both the relationship and the sentence.",
-      "why": "The edge finds the filing; the chunk supplies the sentence the report quotes. A node id is not a report — 'filing F-204 cites statute S-11' is an assertion the investigator still has to back with the words on the page. So the walk returns the filing nodes, and the filing text stored beside each node supplies the quote. This is a runnable step: the query against the graph returns the signer, the filing, and the statute edge, and the retrieved text is the sentence. The losing shape is a text-only retrieval that quotes a sentence with no edge behind it — a quote with no defensible relationship, which is the Breaks when wearing the other face.",
+      "decision": "The graph can now name the signer, the filing, and the statute edge, but the report also needs a sentence from the filing. You'll run the walk and then read the filing text stored beside each returned node, so the result carries both the edge and the quote.",
+      "why": "A node id is not a report. \"Filing F-204 cites statute S-11\" is an assertion the investigator still has to back with the words on the page. This step delivers the check in \"Done means\" that the answer quotes the sentence from the filing text. Retrieving text alone gives a sentence with no edge behind it, which is a quote with no defensible relationship.",
       "snippets": [
         {
           "label": "The Neptune Analytics data-plane client. The query runs openCypher over the graph.",
@@ -141,8 +141,8 @@
     {
       "kind": "call",
       "title": "The matter id filters before the walk returns text",
-      "decision": "How a filing from another matter that shares a party name is kept out, and whether that filter runs before or after the walk returns text.",
-      "why": "Two matters can name the same party — a common surname, a shared corporate entity. A walk that returns every filing signed by 'A. Nordheim' pulls in a filing from an unrelated matter, and quoting it is the cross-matter leak that loses the case. The matter id is a filter on the walk, applied before the text comes back, not a hope that the names differ. A shared party name is not a shared matter. Configuration: the lesson is the matter-scoped query. The losing choice is filtering in application code after the walk — by then the other matter's text is already in hand and one slip quotes it.",
+      "decision": "The walk finds filings by party, but two matters can name the same party. You'll bind the matter id into the graph pattern, so the filter applies inside the walk before any text comes back.",
+      "why": "A common surname or a shared company means a walk over every filing signed by \"A. Nordheim\" also pulls in a filing from an unrelated matter. Quoting it is the cross-matter leak, and the matters are meant to stay strictly separate. This is the last check in \"Done means\": the answer does not include a similar-sounding filing from another matter. Filtering in application code after the walk is the losing choice. By then the other matter's text is already in hand, and one slip quotes it.",
       "snippets": [
         {
           "label": "The matter id is bound into the pattern, so the walk never leaves the matter. Not an after-the-fact filter in Python.",
@@ -186,8 +186,8 @@
     {
       "kind": "call",
       "title": "Citations name the node and the file",
-      "decision": "What a citation in the report points at — the filing text alone, or the node and the edge that make the relationship defensible.",
-      "why": "A file citation without the relationship hides the path the investigator has to defend. 'See F-204' tells a reviewer which document, but not that F-204 was signed by this party and cites this statute — which is the actual claim. So a citation names the node (the filing), the edge (signed, cites), and the source file for the quote. The report's assertion and its support are the same object. Configuration: the lesson is the citation shape that carries the edge. The losing choice is a citation that is only a page reference, because it leaves the relationship asserted but unsupported — the Breaks when exactly.",
+      "decision": "The walk returns the right filings, scoped to the matter. The report now has to cite them. You'll write each citation to name the node, the edge, and the source file for the quote.",
+      "why": "\"See F-204\" tells a reviewer which document, but not that this party signed it and that it cites this statute, and that is the actual claim. A citation that is only a page reference leaves the relationship asserted but unsupported. That is the failure in \"Breaks when\". Naming the node, the edge, and the file puts the assertion and its support in the same object.",
       "snippets": [
         {
           "label": "A citation that carries the node, the edge, and the file — not only a page reference.",
@@ -231,8 +231,8 @@
     {
       "kind": "call",
       "title": "Rebuild the vectors when the model changes",
-      "decision": "What happens to the graph's vector index when the embedding model changes — a query against the mix, or a rebuild first.",
-      "why": "Neptune Analytics can hold vectors beside the nodes to rank candidates the walk produces. Those vectors are written by an embedding model, in that model's space. Change the model and the old vectors are a different space: querying a mix of two spaces makes 'nearest' meaningless, and the top hit is noise wearing a confidence score. The rebuild is part of the model change, not a later cleanup. This is a diagnosis step — the sandbox cannot show a silently-wrong nearest-neighbour result, so the lesson is the order: rebuild the vectors, then query. The losing move is treating the embedding model as a swappable setting, the way you would a prompt.",
+      "decision": "Neptune Analytics can hold vectors beside the nodes to rank the candidates the walk produces. You need to know what happens when the embedding model changes. You'll rebuild the vectors first and query afterwards.",
+      "why": "The vectors are written by an embedding model, in that model's space. After a model change the old vectors sit in a different space, and a query over the mix makes \"nearest\" meaningless. The top hit is noise with a confidence score on it, and it can put the wrong filing in front of the investigator. The rebuild is part of the model change. The sandbox cannot show a silently wrong nearest-neighbour result, so you follow the order instead: rebuild, then query. Treating the embedding model as a swappable setting, like a prompt, is the losing move.",
       "snippets": [
         {
           "label": "The rule, as the order you follow when the embedding model changes. The mix is the trap.",

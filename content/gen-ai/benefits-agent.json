@@ -32,8 +32,8 @@
     {
       "kind": "call",
       "title": "Classic agents, because this one already is",
-      "decision": "Whether to keep this on the classic Bedrock Agents stack it already runs on, or rebuild it on AgentCore the month before enrollment.",
-      "why": "This assistant has been live for a year as a classic Bedrock Agent, and open enrollment is next month. Rebuilding it on AgentCore now is a different project with its own risk, undertaken at the worst possible time. The job is to change the live classic agent, not replace the runtime under it. This is the mirror of the member-services decision: there, a new agent started on AgentCore; here, an existing agent stays classic because replacing a working system weeks before its busiest period is how you break it. Configuration: the lesson is keeping the existing stack and recognizing that 'already live' is the deciding fact.",
+      "decision": "You are starting from a benefits assistant that has been live for a year, with a new dependent-coverage question to add this month. Before you change anything, you decide to keep it on the classic Bedrock Agents stack it already runs on. You will edit that agent in place and leave the runtime alone.",
+      "why": "Open enrollment runs for three weeks and starts next month, so this is the assistant's busiest period. Rebuilding it on AgentCore now is a separate project with its own risk, and a regression would reach every employee who asks. That would be the production failure in the brief, and you would have caused it by choosing a rewrite over the small change the job needs. The deciding fact is that the agent is already live. The rest of this walkthrough changes the classic agent safely.",
       "snippets": [
         {
           "label": "The existing classic agent, kept. Action groups, a knowledge base, a guardrail — the stack that has run for a year.",
@@ -77,8 +77,8 @@
     {
       "kind": "call",
       "title": "An OpenAPI action group, Lambda fulfillment",
-      "decision": "Whether the agent browses the plan system or calls it through a typed action group backed by a Lambda.",
-      "why": "The plan system already has an API. The agent reaches it through an action group: an OpenAPI schema declares the operations, and a Lambda fulfills them by calling the real API. The agent does not browse a web page or scrape a portal — it calls a typed operation with validated parameters. Adding the dependent-coverage question means adding an operation to that schema and the Lambda, which is the change this scenario is about. Configuration: the lesson is the action group as the agent's typed call into the existing API. The losing choice is a browsing agent, which is slower, unreliable, and unauditable against a system that already exposes an API.",
+      "decision": "The agent stays classic, so the new dependent-coverage question has to reach the plan system the way the existing questions do. You add an operation to the OpenAPI schema of the agent's action group, and you add the matching handler to the Lambda that fulfills it.",
+      "why": "The plan system already has an API, and the employee needs a coverage answer that comes from it. An action group gives the agent a typed operation with validated parameters, and the Lambda calls the real API. A browsing agent that reads a portal page would be slower and less reliable, and you could not audit what it did against a system that already exposes an API. A typed call keeps the new question to one schema entry and one handler.",
       "snippets": [
         {
           "label": "The action group: an OpenAPI schema plus a Lambda that calls the real plan API. The new dependent operation is added here.",
@@ -122,8 +122,8 @@
     {
       "kind": "call",
       "title": "PrepareAgent, then move the alias",
-      "decision": "What makes an instruction or schema edit actually take effect, and in what order the alias moves.",
-      "why": "Saving an instruction or schema change does not make the running agent use it. PrepareAgent compiles the saved changes into the DRAFT version; until you prepare, the agent runs the last prepared state and your edit is invisible. The order is: edit, PrepareAgent, test on the draft alias, then move the production alias to the newly prepared version. The running alias never sees an edit that was only saved. This is runnable: PrepareAgent returns a preparedAt and a PREPARED status. The losing move is editing and expecting the change live immediately — the source of the step-9 'my edit does nothing' failure.",
+      "decision": "You have edited the schema and the Lambda, but saving those edits does not change what the running agent does. You call `PrepareAgent` to compile the saved changes into the DRAFT version, and you check that it returns a PREPARED status and a `preparedAt` time.",
+      "why": "Until you prepare, the agent keeps running the last prepared state, so a saved edit has no effect. The order is edit, `PrepareAgent`, test on the draft alias, and only then move the production alias to the newly prepared version. That order is how the change reaches \"the production alias serves the new dependent question\" in the brief. If you skip the prepare and test anyway, you test the old behavior and conclude the edit worked or failed for the wrong reason.",
       "snippets": [
         {
           "label": "The agent control-plane client, for the prepare call that compiles saved edits into DRAFT.",
@@ -182,8 +182,8 @@
     {
       "kind": "call",
       "title": "DRAFT is not the production alias",
-      "decision": "Which alias employees hit, and which one testers use, during an enrollment-period change.",
-      "why": "DRAFT is the mutable working version — every save changes it. Testers point at the draft alias to try the new dependent question. Employees must hit a stable production alias that points at a numbered, prepared version, and that alias only moves after the draft is verified. If production points at DRAFT, every mid-edit save is live to employees, and a half-finished instruction change is serving enrollment traffic — the Breaks when exactly. Configuration: the lesson is the prod alias pinned to a numbered version, with DRAFT reserved for testing. The losing choice is a production alias on DRAFT, which makes every work-in-progress edit a production deploy.",
+      "decision": "The change is now prepared, so you need two aliases with different jobs. Testers point at the draft alias to try the new dependent question. Employees keep using a production alias that points at a numbered, prepared version.",
+      "why": "This is the failure in the brief: production serves a draft. DRAFT changes on every save, so if the production alias pointed at it, every half-finished edit would go live to employees in the middle of enrollment. A wrong coverage answer would then compound across everyone who read it before anyone noticed. With the production alias pinned to a numbered version, it moves only after you have verified the draft. That also gives you \"the draft alias is where you tried it\" from the brief.",
       "snippets": [
         {
           "label": "The production alias points at a numbered version, never DRAFT. The draft alias is for testers.",
@@ -227,8 +227,8 @@
     {
       "kind": "call",
       "title": "A numbered guardrail version on the agent",
-      "decision": "Whether the agent references the guardrail by a numbered version or by the moving 'latest'.",
-      "why": "The agent's guardrail must be pinned to a numbered version, for the same reason the prod alias is: 'latest' moves, and a version you can roll back to is one you named. A guardrail edited mid-enrollment under a 'latest' reference changes the agent's safety behavior with no deploy and no way back. Pinning version 3 means the agent's guardrail is exactly version 3 until you move it, and rolling back is pointing at the previous number. Configuration: the lesson is the numbered guardrail version on the agent. The losing choice is DRAFT or 'latest', which couples the agent's safety to whatever the guardrail happens to be right now.",
+      "decision": "The agent's own version is pinned, but the guardrail attached to it can still move. You reference the guardrail by a numbered version, version 3 for example, and you leave out DRAFT and `latest`.",
+      "why": "A `latest` reference moves whenever someone edits the guardrail. Under it, a mid-enrollment edit would change the agent's safety behavior with no deploy and no way back. A numbered version stays exactly as it is until you move it. Rolling back means pointing the agent at the previous number. This applies the same pinning you used for the production alias, so employees see only behavior you have already verified.",
       "snippets": [
         {
           "label": "The agent references a numbered guardrail version. Not DRAFT, not an implicit latest.",
@@ -272,8 +272,8 @@
     {
       "kind": "call",
       "title": "Session memory, not a replayed transcript",
-      "decision": "Whether each turn replays the whole conversation, or the agent keeps session memory of what the employee already said.",
-      "why": "The employee already told the agent which plan they are on. Replaying the full transcript every turn re-sends all of it to the model — growing token cost, growing latency, and eventually a context window that drops the earliest turns (where the plan was stated). Agent session memory keeps the relevant state across turns without resending the raw transcript, so 'which plan am I on' is remembered rather than re-derived. Configuration: the lesson is session memory over transcript replay. The losing choice is replaying everything, which is the lost-in-the-middle and token-bill failure the support-chat scenario also hits.",
+      "decision": "Employees ask several questions in one conversation, and the agent has to remember which plan each of them said they are on. You turn on agent session memory so the agent carries that state forward and the conversation is not replayed to the model on every turn.",
+      "why": "Replaying the full transcript sends all of it to the model each turn, so token cost and latency grow as the conversation gets longer. Eventually the context window drops the earliest turns, and the plan statement is one of them. The agent then answers a coverage question for the wrong plan. Session memory keeps the relevant state across turns, so the plan the employee named is remembered and not re-derived.",
       "snippets": [
         {
           "label": "Session memory on the agent, so prior turns are summarized state, not a full replay.",
@@ -317,8 +317,8 @@
     {
       "kind": "call",
       "title": "The code interpreter computes the premium",
-      "decision": "Whether the model computes a premium in its head, or the agent has the code interpreter to calculate it.",
-      "why": "A premium is arithmetic: rates, dependents, proration. A language model doing arithmetic in its head is guessing a benefits number. The code interpreter is a built-in action group (parentActionSignature AMAZON.CodeInterpreter) that lets the agent write and run real Python, so the calculation is executed, not predicted, and the result is reproducible and auditable. The model decides what to compute; the interpreter computes it. This is runnable: you list the agent's action groups, read the one that carries the interpreter signature, and check it is ENABLED on the draft version. The losing choice is an agent with no interpreter, where the model states a premium directly: a plausible-looking number with no calculation behind it, wrong often enough to matter and confidently so. (The InvokeAgent answer is a binary event stream, which this lab's sandbox cannot replay, so the lab verifies the configuration that makes the math executed instead.)",
+      "decision": "Coverage answers now work, and the next thing employees ask for is a premium. You enable the built-in code interpreter action group (`parentActionSignature` `AMAZON.CodeInterpreter`) on the agent. You then list the agent's action groups and check that the interpreter is ENABLED on the draft version.",
+      "why": "A premium is arithmetic over rates, dependents, and proration. A model that does the sum itself is predicting a number, and a benefits figure that looks plausible and is wrong would be stated with confidence. This is the brief's \"a premium that is calculated rather than guessed\". With the interpreter, the model decides what to compute and real Python computes it, so the result is reproducible and auditable. The sandbox cannot replay the `InvokeAgent` event stream, so you verify the configuration that makes the calculation run instead of reading an answer.",
       "snippets": [
         {
           "label": "The agent control-plane client, pointed at the benefits agent's working draft.",
@@ -391,8 +391,8 @@
     {
       "kind": "call",
       "title": "Return of control for the address change",
-      "decision": "Whether the agent writes an address change into HR, or returns control so the HR system of record does it.",
-      "why": "An address change is a write to the HR system of record, and the agent is not the system of record. The agent returns control: it surfaces the proposed change and hands it to the HR process, which performs the write. The agent proposes; HR disposes. Letting the agent write directly would make a chat assistant an author of record for employee data, with no review and the agent's fallibility in the write path. Configuration: the lesson is return-of-control for the write. The losing choice is an action group that writes the address directly, which puts a model's output into the HR system without the system of record's own process.",
+      "decision": "Employees also want to change their address through the chat. You add an address action that returns control: the agent surfaces the proposed change and stops, and the HR system of record performs the write.",
+      "why": "An address change is a write to employee data, and the agent is not the system of record. If an action group wrote it directly, a model's output would land in HR with no review and with the agent's mistakes in the write path. That would fail the last check in the brief, that an address change waits for the HR system. With return of control the agent proposes the change and HR carries it out through its own process.",
       "snippets": [
         {
           "label": "The address-change action returns control to the HR process instead of writing. The agent does not author the record.",
@@ -436,8 +436,8 @@
     {
       "kind": "call",
       "title": "The edit that did nothing was a skipped prepare",
-      "decision": "What to check first when an instruction edit appears to have no effect in the test alias.",
-      "why": "You change the instruction, save, ask the draft alias, and it behaves exactly as before. The instinct is to rewrite the instruction — maybe the wording was wrong. Almost always the real cause is a skipped PrepareAgent: the edit is saved to DRAFT but not compiled, so the agent is still running the last prepared state. The fix is to prepare, then ask again, before touching the prompt. This is runnable: calling PrepareAgent returns the prepared status that makes the saved edit live. The losing move is iterating on the instruction wording against an agent that never recompiled — chasing a prompt bug that is actually a missing build step.",
+      "decision": "Your last change is in place, and you ask the draft alias about it and get the old answer. You call `PrepareAgent` first and ask again, before you touch the instruction wording.",
+      "why": "Rewriting the instruction is the natural next move, and it is usually the wrong one. The edit was saved to DRAFT but never compiled, so the agent is still running the last prepared state. If you iterate on wording against an agent that never recompiled, you chase a prompt bug that is really a missing build step, and meanwhile nothing reaches the production alias. Check the prepare status first, then change the prompt only if the new answer is still wrong.",
       "snippets": [
         {
           "label": "The symptom and the first check: an edit that does nothing is usually an unprepared edit.",

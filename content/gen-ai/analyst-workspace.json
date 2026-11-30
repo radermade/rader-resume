@@ -31,8 +31,8 @@
     {
       "kind": "call",
       "title": "Amazon Quick for the analyst",
-      "decision": "Whether to build a chatbot over the warehouse, or adopt Amazon Quick as the analyst workspace.",
-      "why": "The group's instinct is to build a chatbot over the warehouse, but the question they actually get — 'why did claims in the north region move last week' — is an analytics question with a chart attached, not a free-text chat. And they have no team to run a bespoke chatbot. Amazon Quick is that workspace as a product: natural-language questions over curated data, the chart, and the automation in one place. The assistant they were going to build is this. Configuration: the lesson is adopting Quick rather than building the chatbot. The losing choice is a hand-built chat-over-warehouse, which is a service to operate and a worse version of a product that already exists.",
+      "decision": "The analytics group wants analysts to ask about claims data in their own words, and their first idea is a chatbot over the warehouse. You decide that before building anything. You'll adopt Amazon Quick as the analyst workspace instead.",
+      "why": "A typical question is \"why did claims in the north region move last week\". That is an analytics question with a chart attached, and the group has no team to run a bespoke service. Amazon Quick gives them natural-language questions over curated data, the chart, and the automation in one product. A hand-built chat over the warehouse is a service to operate, and it ends up a worse version of that product. It also adds a fourth surface that has to respect the lake's permissions, and an analyst seeing a column they are not cleared for is what breaks this build.",
       "snippets": [
         {
           "label": "Amazon Quick as the analyst workspace over the curated lake. The product, not a bespoke chatbot.",
@@ -76,8 +76,8 @@
     {
       "kind": "call",
       "title": "Quick against Q Business, by question shape",
-      "decision": "Whether this is a Quick (analytics) workspace or a Q Business (enterprise-content) assistant.",
-      "why": "Both are 'chat,' so the word does not decide — the question shape does. Q Business answers from enterprise content (wikis, SharePoint, tickets) and honours those sources' permissions; it is the right tool when the question is 'what does the policy say.' Quick is the analytics and automation workspace over data; it is right when the question is 'why did claims in the north region move,' which wants a query and a chart. This group's questions are analytics questions, so it is Quick. Configuration: the lesson is choosing by question shape, not by the word chat. The losing choice is Q Business for an analytics workload, which answers from documents when the question needs a query over the lake.",
+      "decision": "Quick and Amazon Q Business both look like chat, so you need a rule for which one the analysts get. You'll choose by the shape of the question. Analytics questions that need a query and a chart go to Quick.",
+      "why": "Q Business answers from enterprise content such as wikis, SharePoint, and tickets, and it honours those sources' permissions. It is the right tool for \"what does the policy say\". Quick is the right tool for \"why did claims in the north region move\", which needs a query over the lake and a chart. If you pick Q Business for this group, it answers from documents when the question needs data. The analysts then get no chart and the weekly numbers stay hand-assembled, which fails the first check in \"Done means\".",
       "snippets": [
         {
           "label": "The decision by question shape: Quick for analytics-over-data, Q Business for enterprise-content answers.",
@@ -121,8 +121,8 @@
     {
       "kind": "call",
       "title": "Quick Flows and Quick Automate for the weekly summary",
-      "decision": "Whether the recurring weekly summary is a maintained Lambda or a Quick Flow and Quick Automate.",
-      "why": "The analysts assemble a weekly summary by hand, and the obvious automation is a Lambda someone writes. But that Lambda is the version of this that rots: it is code outside the analytics workspace, maintained by whoever wrote it, breaking quietly when the data shape shifts. Quick Flows and Quick Automate build the recurring summary inside the workspace, on the same governed data, maintained as a flow by the analysts who own the report. Configuration: the lesson is the in-workspace flow for the recurring task. The losing choice is the bespoke Lambda, which moves the report into code the analytics team cannot maintain and that decays the first time nobody is watching.",
+      "decision": "Analysts can now ask questions, but they still assemble the weekly summary by hand. The obvious fix is a Lambda that someone writes. You'll build the summary as a Quick Flow and schedule it with Quick Automate instead.",
+      "why": "A Lambda sits in code outside the analytics workspace. It belongs to whoever wrote it, and it breaks quietly when the shape of the data shifts. A Quick Flow runs inside the workspace, on the same governed data, and the analysts who own the report can maintain it. That is the second check in \"Done means\": the weekly summary runs without them having to touch it. The Lambda moves the report into code the analytics team cannot maintain, and it decays the first time nobody is watching.",
       "snippets": [
         {
           "label": "The weekly summary as a Quick Flow with Quick Automate scheduling it — inside the workspace, on governed data.",
@@ -166,8 +166,8 @@
     {
       "kind": "call",
       "title": "Quick Sight is the BI surface inside Quick",
-      "decision": "Where the dashboard lives, given Quick Sight is the BI surface inside Quick.",
-      "why": "The dashboard is not a separate BI product bolted on — Quick Sight is the BI surface inside Quick, which is what Amazon QuickSight became. The analyst's chart and the dashboard live there, on the same governed data, inside the same workspace the natural-language questions and flows use. Reaching for a separate BI tool would re-create the four-consoles problem this build is meant to collapse. Configuration: the lesson is Quick Sight as the in-workspace BI surface. The losing choice is a standalone dashboarding product alongside Quick, which splits the analyst across two tools and two permission models over the same lake.",
+      "decision": "The analysts' charts need a home, and a dashboard is the natural next ask. You'll build the dashboard in Quick Sight, which is the BI surface inside Quick (what Amazon QuickSight became).",
+      "why": "The chart and the dashboard then sit on the same governed data, in the same workspace as the questions and the flows. A standalone BI tool alongside Quick splits the analyst across two tools and two permission models over one lake. That is two more places to grant a column by mistake, and it brings back the four-consoles problem this build is meant to remove.",
       "snippets": [
         {
           "label": "The dashboard lives in Quick Sight, the BI surface inside Quick — not a separate BI product.",
@@ -211,8 +211,8 @@
     {
       "kind": "call",
       "title": "SageMaker Unified Studio for the builders",
-      "decision": "Whether the data scientists work across four consoles, or in one environment over the lake, notebooks, and model work.",
-      "why": "The scientists keep juggling four consoles and four credential sets — the lake, the notebooks, the training, the catalog. SageMaker Unified Studio is one environment over all of it: the governed lake, the notebooks, and the model work in a single place with one access model. That collapses the four-tool sprawl the group keeps feeding, and it sits over the same governed lake the analysts' Quick workspace reads. Configuration: the lesson is Unified Studio as the single builder environment. The losing choice is the status quo of separate consoles, which is four permission surfaces onto the lake and four places for an access mistake to hide.",
+      "decision": "The analysts are covered, so you turn to the data scientists. They juggle four consoles and four sets of credentials for the lake, the notebooks, the training, and the catalog. You'll give them SageMaker Unified Studio as one environment over all of it.",
+      "why": "Unified Studio puts the governed lake, the notebooks, and the model work in one place with one access model. It reads the same lake the analysts' Quick workspace reads. That meets the second check in \"Done means\", that the scientists work in one environment. Separate consoles are four permission surfaces onto the lake, and four places for an access mistake to hide.",
       "snippets": [
         {
           "label": "SageMaker Unified Studio as the single builder environment over the lake, notebooks, and model work.",
@@ -256,8 +256,8 @@
     {
       "kind": "call",
       "title": "Kiro for agentic change, Q Developer for inline",
-      "decision": "Which tool the engineers use for application code — an agentic IDE that specs, plans, and tests, or inline IDE assistance.",
-      "why": "The engineers' work is application code that needs a spec, a plan, and tests — not a saved canvas or a prompt. Kiro is the agentic IDE for that: a change driven through a spec, a plan, and tests, landing in a repository. Amazon Q Developer is inline assistance inside the IDE — completions and answers as you type. Both have a place; the line is the change's nature. Employee answers drew the line between an IDE assistant and an enterprise index; this draws it between an agentic IDE and an inline one. Configuration: the lesson is Kiro for spec-driven change, Q Developer for inline help. The losing choice is treating inline assistance as the tool for a change that needs a spec and tests, which ships code without the discipline the engineers' work requires.",
+      "decision": "The engineers are the third audience, and their work is application code. You need to pick the tool for changes that need a spec, a plan, and tests. You'll use Kiro for those changes, and keep Amazon Q Developer for inline help while they type.",
+      "why": "Kiro drives a change through a spec, a plan, and tests, and the result lands in a repository. Q Developer gives completions and answers inside the IDE. Both have a place, and the nature of the change decides which one fits. Using inline assistance for a change that needs a spec and tests ships code without that discipline. It also misses the third check in \"Done means\": the engineers' changes ship through a repository rather than a saved canvas. The employee answers lab draws a similar line between an IDE assistant and an enterprise index.",
       "snippets": [
         {
           "label": "Kiro for a spec-plan-test change in a repository; Q Developer for inline IDE assistance.",
@@ -301,8 +301,8 @@
     {
       "kind": "call",
       "title": "Lake Formation column permissions under all three",
-      "decision": "Whether each surface enforces its own access, or Lake Formation column permissions sit under all three.",
-      "why": "This is the Breaks when and the spine of the whole build. Three surfaces read one lake, and an analyst seeing a column they are not cleared for takes all three down — the lake's permissions are the only reason three surfaces were allowed onto it. So access is enforced once, in Lake Formation, with column-level (and row-level) permissions under Quick, Unified Studio, and every other reader. A workspace that 'asks nicely' — a prompt instruction to avoid a column — is not an access control; the grant is. This is runnable: listing the Lake Formation permissions shows the column grants each surface inherits. The losing choice is per-surface access logic, which is three places to get the same grant wrong and three chances to leak a restricted column.",
+      "decision": "All three surfaces now read one lake, and each could enforce access in its own way. You'll enforce it once instead, with Lake Formation column permissions under Quick, Unified Studio, and every other reader. Then you list the grants to see what each surface inherits.",
+      "why": "This is the failure in \"Breaks when\". An analyst who sees a column they are not cleared for takes all three surfaces down, because the lake's permissions are the only reason three surfaces were allowed onto it. A prompt instruction to avoid a column is not an access control, and the grant is. Column-level and row-level permissions in Lake Formation apply to every reader, so the answer to \"what can this person see\" lives in one place. Per-surface access logic means three places to get the same grant wrong and three chances to leak a restricted column.",
       "snippets": [
         {
           "label": "The Lake Formation client, listing the column-level permissions every surface reads through.",

@@ -31,8 +31,8 @@
     {
       "kind": "call",
       "title": "Q Business carries the source's own permissions",
-      "decision": "Whether the answer is filtered by permissions you copied into metadata, or by the access model the connected sources already enforce.",
-      "why": "The wiki, SharePoint, and the ticket system already decide who can open which page. Amazon Q Business connects to those sources and answers as the signed-in user, applying the permissions the source enforces — the chat_sync call is made with the user's identity, and a page the user's group cannot open does not appear in their answer. The losing choice is to build your own index and copy the ACLs into document metadata: now there are two permission models, and the copy is the one that drifts. A page shown to someone whose group cannot open it is the Breaks when, and a copied ACL is how it happens. This step is runnable: the user-scoped chat returns only permitted pages.",
+      "decision": "Staff ask questions like \"how do I get a laptop in the Munich office\", and the wiki, SharePoint, and ticket system already decide who can open which page. You'll connect Amazon Q Business to those sources and call `chat_sync` with the signed-in user's identity. Then you run it to check that the answer comes only from pages that user can open.",
+      "why": "Q Business answers as the signed-in user and applies the permissions each source already enforces. A page the user's group cannot open does not appear in their answer. The alternative is to build your own index and copy the ACLs into document metadata. That leaves two permission models, and the copy is the one that drifts. Showing a page to someone whose group cannot open it is the failure in \"Breaks when\", and a copied ACL is how it happens. The run checks the first item in \"Done means\": the answer comes from a page that user can already open.",
       "snippets": [
         {
           "label": "The Q Business runtime client and the signed-in user. The answer is scoped to who is asking.",
@@ -93,8 +93,8 @@
     {
       "kind": "call",
       "title": "The knowledge base this system does not build",
-      "decision": "Whether to build a Bedrock knowledge base over copies of these sources, or let Q Business read them in place.",
-      "why": "A Bedrock knowledge base would mean owning the chunking, running the embedding job, and — the part that bites — copying each source's permissions into document metadata so the filter can enforce them. IT refused exactly that work, and they were right to: the permissions copy is a second source of truth that drifts from the first, and a drifted ACL is a leak. This step is the one where you practice saying no to the knowledge base, not building one. Configuration: the lesson is the absence — no CfnKnowledgeBase, no copied ACL field — and why that absence is the design.",
+      "decision": "With Q Business reading the sources in place, you could still be tempted to add a Bedrock knowledge base over copies of them. You'll leave it out. The build has no `CfnKnowledgeBase`, and the model has no field that holds copied permissions.",
+      "why": "A knowledge base means owning the chunking and running the embedding job, which is exactly the work internal IT refused to own. It also needs a filter built on a copy of each source's permissions, and that copy is what leaks once it drifts. Reading the sources in place means there is no index to own and nothing to keep in sync, so the second check in \"Done means\" holds: a user without a permission gets nothing from it.",
       "snippets": [
         {
           "label": "The design: a Q Business application over connectors, with Identity Center as the user resolver. No index you own, no ACL you copy.",
@@ -143,8 +143,8 @@
     {
       "kind": "call",
       "title": "Kendra is an index, not a second Q Business",
-      "decision": "When a team wants a managed search index but still not a knowledge-base pipeline, whether Kendra or a second Q Business is the answer.",
-      "why": "Kendra is the managed search product: an index with connectors and relevance tuning, for a team that wants search results and will handle the generation themselves. It is not a second Q Business — it does not run the chat, the identity federation, or the end-to-end answer. Reaching for Kendra here, where the requirement is a user-scoped conversational answer, would mean rebuilding the chat and the permission federation on top of it. Configuration: the lesson is what Kendra is for (a managed index when you still refuse the knowledge-base pipeline) and what it is not (the conversational, permission-aware assistant Q Business already is).",
+      "decision": "Someone will suggest a managed search index so that you still avoid a knowledge-base pipeline. That points at Amazon Kendra. You'll name what Kendra is for and why it is not the answer here.",
+      "why": "Kendra is a managed index with connectors and relevance tuning. It suits a team that wants ranked search results and will handle the generation themselves. It does not run the chat, the identity federation, or the end-to-end answer. This brief needs a conversational answer scoped to the user, which Q Business already provides. Building on Kendra would mean rebuilding the chat and the permission federation on top of it, and that is where a page could reach the wrong person.",
       "snippets": [
         {
           "label": "Kendra's shape: a managed search index with connectors. Useful when you want results and own the generation — not a replacement for the Q Business chat.",
@@ -188,8 +188,8 @@
     {
       "kind": "call",
       "title": "Q Developer stays in the IDE",
-      "decision": "Where a code question goes, and whether it should ever reach this staff-answers index.",
-      "why": "A question about the on-call rotation and a question about a failing unit test are different products. Amazon Q Developer answers code questions in the IDE, with the repository and the developer's context; it is not the browser application staff open to ask about laptops in Munich. Letting a code question land in this index is indexing the wrong thing — and letting a wiki question go to Q Developer is asking the IDE about HR policy. The console step exists so you index the right source into the right product. This is a diagnosis step: the lesson is the routing rule, not a call to run.",
+      "decision": "The index is settled, so the last question is where a code question goes. You'll route code questions to Amazon Q Developer in the IDE and keep them out of this index. Wiki questions keep going to Q Business.",
+      "why": "A question about the on-call rotation and a question about a failing unit test are different products. Q Developer answers code questions in the IDE, with the repository and the developer's context. Q Business is the browser application staff open to ask about laptops in Munich. A code question that lands in this index is the third check in \"Done means\" failing. A wiki question sent to Q Developer asks the IDE about HR policy,, which is the wrong product for the question. The sandbox has nothing to run here, so you check the routing rule.",
       "snippets": [
         {
           "label": "The routing rule, as the line you hold. Two products, two question types, no crossover.",

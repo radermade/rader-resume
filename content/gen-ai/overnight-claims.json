@@ -33,8 +33,8 @@
     {
       "kind": "call",
       "title": "Batch inference, not a chat turn",
-      "decision": "Whether 50,000 nightly documents go through synchronous chat calls, provisioned throughput, or batch inference.",
-      "why": "The work is a pile of documents with nobody waiting on a token. A synchronous chat call per document is the wrong shape — it is built for a caller watching a reply, and 50,000 of them serially is slow and rate-limited. Provisioned throughput buys dedicated capacity for a job that runs once a night and then goes quiet, paying for idle hours. Batch inference is exactly this shape: submit a large job of records, AWS runs it against spare capacity at a lower price, and results land in S3 when done. This is runnable: submitting the batch job returns a job arn and an InProgress status. The losing choice is synchronous chat or provisioned throughput for an offline pile of work.",
+      "decision": "Before you build anything, decide how the night's 50,000 claim packets get to a model. Nobody is waiting on a token, so you submit them as one Bedrock batch inference job. The job returns a job ARN and an `InProgress` status, and the results land in S3 when it finishes.",
+      "why": "The work is a pile of documents with nobody watching a reply. A synchronous chat call per document is built for a caller waiting on tokens, and 50,000 of them one after another is slow and rate-limited. Provisioned throughput is the other losing choice: it buys dedicated capacity for a job that runs once a night and then goes quiet, so you pay for the idle hours. Batch inference runs the records against spare capacity at a lower price. This choice also sets up the cost check in \"Done means\", where the batch has to beat the provisioned estimate.",
       "snippets": [
         {
           "label": "The Bedrock client, submitting a batch inference job over the night's records in S3.",
@@ -88,8 +88,8 @@
     {
       "kind": "call",
       "title": "Textract parses before the model sees the page",
-      "decision": "Whether the model reads the raw scan, or Textract extracts the table first and the model receives structured fields.",
-      "why": "A claim packet's useful part is a table, and the model is not a form reader. Handed a blurry scan, a language model will confabulate a plausible table — numbers that look like amounts but were never on the page. Textract with table extraction reads the scan's structure first: it returns the provider, line, and amount as located cells, and the model receives those fields rather than pixels. Parsing before the model is the same discipline as the policy assistant's advanced parsing, here because the input is an image. This is runnable: Textract analysis returns the extracted table blocks. The losing choice is feeding the scan straight to the model and trusting a number it read off a smudge.",
+      "decision": "The batch job needs something to read, and each claim packet is a scan whose useful part is a table. You call `Textract` with table extraction first. It returns the provider, line, and amount as located cells, so the model receives fields instead of pixels.",
+      "why": "The model is not a form reader. Handed a blurry scan, a language model will invent a plausible table, with numbers that look like amounts but were never on the page. Analysts would then query those numbers in the morning as if they were real. Parsing before the model is the same idea as advanced parsing in the policy assistant, here because the input is an image. Feeding the scan straight to the model and trusting a figure it read off a smudge is the losing choice.",
       "snippets": [
         {
           "label": "Textract analyzes the scan for tables before the model sees anything. Located cells, not pixels.",
@@ -139,8 +139,8 @@
     {
       "kind": "call",
       "title": "SQS with a concurrency cap and a DLQ",
-      "decision": "How the night's work is paced, and where a poison file goes so it does not retry forever.",
-      "why": "Fifty thousand packets need a pace: an SQS queue feeds the processors, a concurrency cap keeps the batch from overwhelming Textract and the downstream rate limits, and a dead-letter queue catches a packet that fails repeatedly. A poison file — a corrupt scan that errors every time — must leave the main queue after a few tries and land in the DLQ with the night continuing, not retry endlessly and stall the pipeline. Configuration: the lesson is the queue, the cap, and the DLQ together. The losing choice is an uncapped fan-out with no DLQ, where a poison message either retries forever or takes the batch down with it.",
+      "decision": "Extraction works on one packet, but you have 50,000 of them and one corrupt scan will error every time. You put an SQS queue in front of the processors, cap how many run at once, and add a dead-letter queue that catches a packet after three failed receives.",
+      "why": "This is the structural half of \"Breaks when\": one corrupt packet must not fail the night. The queue sets the pace. The concurrency cap keeps the batch from overwhelming `Textract` and the downstream rate limits. The dead-letter queue moves a poison file out of the main queue after a few tries, with the reason kept for someone to read, so the other packets keep flowing. An uncapped fan-out with no dead-letter queue is the losing choice. There, a poison message either retries forever or takes the batch down with it.",
       "snippets": [
         {
           "label": "An SQS queue with a redrive policy to a DLQ, and a concurrency cap on the consumer.",
@@ -184,8 +184,8 @@
     {
       "kind": "call",
       "title": "SageMaker Processing for the heavy prep",
-      "decision": "Whether 50,000 scans are unpacked and prepared in Lambda, or in a SageMaker Processing job.",
-      "why": "Unpacking and preparing 50,000 scans — decompressing, normalizing, batching for Textract and the model — is a heavy, long-running batch job. Lambda is the wrong place: the 15-minute limit, the memory ceiling, and the per-invocation model make it a poor fit for a job that churns through tens of thousands of large files. SageMaker Processing is built for exactly this: a containerized batch job with the compute and runtime a bulk prep needs, spun up for the night and torn down after. Configuration: the lesson is Processing for heavy batch prep. The losing choice is forcing the prep into Lambda, which means fighting timeouts and fanning out complexity to work around a limit that Processing does not have.",
+      "decision": "The queue now paces the work, but each file still has to be unpacked and prepared before extraction. You run that prep as a SageMaker Processing job: a containerized batch job that starts for the night and shuts down afterwards.",
+      "why": "Unpacking and preparing 50,000 scans means decompressing, normalizing, and batching for `Textract` and the model. That is a heavy, long-running job. Lambda is the wrong place for it, because the 15-minute limit, the memory ceiling, and the per-invocation model all push against a job that churns through tens of thousands of large files. Forcing the prep into Lambda means fighting timeouts and adding fan-out complexity to work around a limit that Processing does not have.",
       "snippets": [
         {
           "label": "A SageMaker Processing job for the heavy prep. The compute and runtime a 50,000-file batch needs.",
@@ -229,8 +229,8 @@
     {
       "kind": "call",
       "title": "Glue Data Quality, then a catalog",
-      "decision": "Whether the extracted tables are trusted as-is, or checked by Glue Data Quality and cataloged before analysts query them.",
-      "why": "A row with no amount, a provider field that is empty, a line that did not parse — those are normal in a 50,000-scan night, and they must not become a morning surprise when an analyst sums a column and the total is wrong. Glue Data Quality runs rules over the output tables (amount is non-null, line is numeric) and flags or quarantines the rows that fail, then a Glue catalog makes the clean tables queryable. The quality gate is before the analyst, not after. Configuration: the lesson is Data Quality plus the catalog. The losing choice is cataloging the raw output untested, which pushes every parse failure onto the analyst as a silent data error.",
+      "decision": "The extracted tables exist now, but nobody has checked them. You add Glue Data Quality rules over the output, then a Glue catalog so the rows that pass can be queried.",
+      "why": "A row with no amount, an empty provider, or a line that did not parse is normal in a 50,000-scan night. If those rows reach the table untested, an analyst finds them in the morning when a sum comes out wrong. This step is the first part of the \"Done means\" check that analysts get a table they can query. The rules (amount is positive, provider is complete, line is an integer) flag or quarantine the failing rows, so the quality gate sits before the analyst and not after. Cataloging the raw output untested is the losing choice, because it turns every parse failure into a silent data error.",
       "snippets": [
         {
           "label": "Glue Data Quality rules over the output, then a catalog table. Bad rows are caught before the morning query.",
@@ -274,8 +274,8 @@
     {
       "kind": "call",
       "title": "Athena for the morning query",
-      "decision": "Whether analysts query the finished table with SQL via Athena, or a chatbot is put in front of it.",
-      "why": "The analysts already know SQL, and the morning question is a query over a finished table: sum amounts by provider, find lines over a threshold, join to the policy table. Athena runs SQL directly over the cataloged output in S3, which is exactly what they want. Putting a chatbot in front of a finished table adds a model call, a natural-language-to-SQL translation that can be wrong, and a layer between the analyst and the data they can already query precisely. This is runnable: an Athena query over the extracted table returns rows. The losing choice is a conversational layer the analysts did not ask for, over data that is already SQL-shaped.",
+      "decision": "The clean, cataloged table is ready, and the question is how analysts reach it. You run SQL over it with Athena, and the call returns a query execution id.",
+      "why": "The analysts already know SQL, and the morning questions are queries over a finished table: sum amounts by provider, find lines over a threshold, join to the policy table. Athena runs that SQL directly over the cataloged output in S3. A chatbot in front of the table would add a model call and a natural-language-to-SQL translation that can be wrong. That puts a layer between the analyst and data they can already query exactly. The brief says this is a batch job and not a chat endpoint, so no model call belongs in the morning path.",
       "snippets": [
         {
           "label": "The Athena client, running SQL over the cataloged claims table.",
@@ -329,8 +329,8 @@
     {
       "kind": "call",
       "title": "EMR only if the job outgrows Glue",
-      "decision": "Whether to reach for EMR because the data is large, or stay on Glue until the job genuinely outgrows it.",
-      "why": "EMR is the heavyweight: a managed Hadoop/Spark cluster for jobs that genuinely need that scale and control. 'The data is big' is not the trigger — Glue is serverless Spark and handles very large jobs without a cluster to run. EMR earns its place when the job needs a Spark version Glue does not offer, custom cluster tuning, long-running sessions, or a mix of frameworks Glue cannot express. For nightly claim extraction, Glue fits, so EMR would be operating a cluster for no benefit. Configuration: the lesson is EMR as the exception, not the default. The losing choice is standing up EMR because the row count is large, paying cluster ops for work Glue does serverless.",
+      "decision": "You have used Glue for quality and the catalog, and the data is large, so someone will suggest EMR. You record the engine decision as Glue, with the conditions that would change it.",
+      "why": "A large row count is not a reason to run EMR. Glue is serverless Spark and handles very large jobs without a cluster to operate. EMR earns its place when the job needs a Spark version Glue does not offer, custom cluster tuning, long-running sessions, or a mix of frameworks Glue cannot express. Nightly claim extraction needs none of those. Standing up EMR anyway means paying for cluster operations on work Glue already does serverless.",
       "snippets": [
         {
           "label": "The decision recorded: Glue fits the night job, so EMR is not used. EMR is for when Glue genuinely runs out.",
@@ -374,8 +374,8 @@
     {
       "kind": "call",
       "title": "Partial failure, so the night continues",
-      "decision": "Whether one failing document fails the whole job, or drops out while the other 49,999 finish.",
-      "why": "This is the Breaks when, made into a setting. The default for many batch and Map constructs is fail-fast: one error aborts the job. For this night that is the outage — one corrupt packet and analysts arrive to nothing. The fix is an explicit tolerated-failure threshold: a Distributed Map (or the batch job's error handling) that lets a bounded fraction of documents fail into the DLQ while the rest complete. The night finishes with 49,999 rows and one file set aside with a reason. Configuration: the lesson is the tolerated-failure setting. The losing choice is the default fail-fast, where the first poison packet ends the night for everyone.",
+      "decision": "The dead-letter queue catches a bad packet in the queue stage, but the batch fan-out still needs its own rule for a failure. You set a tolerated-failure percentage on a Distributed Map, so a few failing documents drop out while the rest finish.",
+      "why": "This is \"Breaks when\" turned into a setting. Many batch and Map constructs default to fail-fast, where the first error aborts the job. For this night that default is the outage: one corrupt packet and analysts arrive to nothing, with the backlog doubling before the next window. A bounded tolerated-failure threshold lets a small fraction of documents fail into the dead-letter queue. The night then finishes with 49,999 rows and one file set aside with a reason, which is the second check in \"Done means\".",
       "snippets": [
         {
           "label": "A Distributed Map with a tolerated-failure percentage, so a few bad documents do not fail the night.",
@@ -419,8 +419,8 @@
     {
       "kind": "call",
       "title": "The cost note beats a provisioned estimate",
-      "decision": "Whether the batch's cost is recorded next to the provisioned-throughput estimate it beats, so the next person does not 'fix' the night by buying throughput.",
-      "why": "The whole architecture rests on batch being the right shape, and the evidence is the cost: the batch job's actual spend, written down next to what provisioned throughput would have cost for the same work. Provisioned throughput loses here because the job runs once a night and goes quiet — you would pay for 24 hours of dedicated capacity to use a few of them. Recording the comparison is not bookkeeping; it is a guardrail against a future engineer 'fixing' a slow night by buying throughput, reintroducing the cost the batch design avoided. This is a diagnosis/record step: the lesson is the written comparison. The losing move is leaving the cost rationale undocumented, so the batch decision looks arbitrary and gets reversed.",
+      "decision": "The pipeline is built, and one decision is still unwritten: why it uses batch inference. You record the batch's actual cost next to the provisioned-throughput estimate it beats.",
+      "why": "This is the last check in \"Done means\": the cost note shows the batch beating the provisioned estimate. The whole design rests on batch being the right shape, and the cost is the evidence. Provisioned throughput loses because the job runs once a night and goes quiet, so you would pay for 24 hours of dedicated capacity to use a few of them. Without the written comparison, a future engineer can \"fix\" a slow night by buying throughput and bring back the cost the batch design avoided. An undocumented rationale makes the batch decision look arbitrary, and it gets reversed.",
       "snippets": [
         {
           "label": "The cost comparison, recorded: the batch's actual spend against the provisioned estimate it beats.",
